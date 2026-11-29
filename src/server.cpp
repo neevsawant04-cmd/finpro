@@ -108,6 +108,7 @@ json simulation_json(const StockHistory& stock, const MarketSnapshot& snapshot,
                              {"buy_hold_nifty", market_wealth.back()}});
     exposure_points.push_back({{"date", dates[i]}, {"exposure", exposure}});
   }
+  strategy_wealth.back() *= (1.0 - previous_exposure * cost);
   total_turnover += previous_exposure;
   const double cost_drag = total_turnover * cost;
   const double days = static_cast<double>(strategy_wealth.size());
@@ -143,7 +144,7 @@ double sample_var_sim(const std::vector<double>& values) {
 void run_server(MarketDataService& market_data, const std::string& host,
                 int port, const std::string& web_root) {
   httplib::Server server;
-  server.set_thread_pool_size(12);
+  server.new_task_queue = [] { return new httplib::ThreadPool(12); };
   server.set_payload_max_length(1024 * 1024);
   server.set_mount_point("/", web_root);
 

@@ -24,6 +24,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 find_package(CURL REQUIRED)
+find_package(Threads REQUIRED)
 
 add_executable(finpro
   src/main.cpp
@@ -36,6 +37,7 @@ target_link_libraries(finpro PRIVATE
   httplib::httplib
   nlohmann_json::nlohmann_json
   CURL::libcurl
+  Threads::Threads
 )
 target_compile_definitions(finpro PRIVATE FINPRO_WEB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/web")
 

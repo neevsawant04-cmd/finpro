@@ -26,6 +26,11 @@ function fixed(value) {
   var n = numberOrNull(value);
   return n === null ? "—" : n.toFixed(2);
 }
+function inputNumber(id, fallback, lower, upper) {
+  var value=Number(byId(id).value);
+  if (!Number.isFinite(value)) value=fallback;
+  return Math.max(lower,Math.min(upper,value));
+}
 function setStatus(message) { byId("runStatus").textContent = message; }
 
 function renderScreen(payload) {
@@ -167,9 +172,9 @@ async function runSimulation(button) {
   var card=button.closest("details");
   var output=card.querySelector(".simulation-output");
   output.textContent="Running lagged-volatility simulation…";
-  var rate=Math.max(-10,Math.min(30,Number(byId("riskFree").value)||7.2))/100;
-  var target=Math.max(5,Math.min(40,Number(byId("targetVol").value)||15))/100;
-  var cost=Math.max(0,Math.min(100,Number(byId("costBps").value)||0));
+  var rate=inputNumber("riskFree",7.2,-10,30)/100;
+  var target=inputNumber("targetVol",15,5,40)/100;
+  var cost=inputNumber("costBps",10,0,100);
   try {
     var path="/api/simulation/"+encodeURIComponent(button.dataset.ticker)+"?period="+byId("period").value+
       "&risk_free_rate="+rate+"&target_volatility="+target+"&cost_bps="+cost;
@@ -263,7 +268,7 @@ async function analyze() {
   byId("resultsBody").innerHTML='<tr><td colspan="23" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
   try {
     var period=byId("period").value;
-    var rate=Math.max(-10,Math.min(30,Number(byId("riskFree").value)||7.2))/100;
+    var rate=inputNumber("riskFree",7.2,-10,30)/100;
     var response=await fetch("/api/screen?period="+encodeURIComponent(period)+
       "&risk_free_rate="+encodeURIComponent(rate),{headers:{Accept:"application/json"}});
     var payload=await response.json();
