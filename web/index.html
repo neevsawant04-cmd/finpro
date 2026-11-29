@@ -13,7 +13,7 @@
   <header class="hero">
     <div class="eyebrow">FINPRO · NSE · QUANTITATIVE SCREEN</div>
     <h1>Stock Risk &amp; Return</h1>
-    <p>21-session forecasts, historical risk measures, and walk-forward forecast errors across a broad NSE universe.</p>
+    <p>21-session forecasts, historical risk measures, and walk-forward forecast errors across broad NSE universes.</p>
     <div class="hero-note">Forecasts are estimates, not guarantees. A model cannot prevent market losses.</div>
   </header>
 
@@ -22,6 +22,7 @@
       <label>Stock universe
         <select id="universe">
           <option value="nifty500" selected>NIFTY 500 (broad universe)</option>
+          <option value="nse_all">All NSE equity-segment symbols (widest)</option>
           <option value="nifty50">NIFTY 50</option>
         </select>
       </label>
@@ -48,7 +49,7 @@
 
     <section class="warning panel">
       <strong>How to read these predictions</strong>
-      <p>The point estimate shrinks historical log-return drift toward the selected risk-free rate. The 90% price range uses a five-day block bootstrap of historical returns. Validation starts with 252 sessions, predicts the next 21 sessions, and moves forward one month at a time. Error charts show only those out-of-sample predictions versus prices observed later.</p>
+      <p>The point estimate shrinks historical log-return drift toward the selected risk-free rate. The 90% price range uses a five-day block bootstrap of historical returns. Validation starts with 252 sessions, predicts the next 21 sessions, and moves forward one month at a time. Error charts show only those out-of-sample predictions versus prices observed later. The widest NSE option follows the exchange's available equity-segment lists; some instruments may have sparse histories or limited Yahoo Finance coverage.</p>
     </section>
 
     <div id="universeWarning" class="notice hidden"></div>

@@ -277,7 +277,8 @@ async function analyze() {
   byId("downloadButton").disabled=true;
   var universe=byId("universe").value;
   var pageSize=universe==="nifty50"?50:25;
-  setStatus("Loading adjusted prices for " + (universe==="nifty500"?"NIFTY 500":"NIFTY 50") + " page " + currentPage + "…");
+  var universeLabel=universe==="nifty50"?"NIFTY 50":universe==="nse_all"?"all NSE equity-segment symbols":"NIFTY 500";
+  setStatus("Loading adjusted prices for " + universeLabel + " page " + currentPage + "…");
   byId("resultsBody").innerHTML='<tr><td colspan="24" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
   try {
     var period=byId("period").value;

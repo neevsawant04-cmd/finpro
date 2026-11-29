@@ -26,6 +26,10 @@ constexpr const char* kNifty50Csv =
     "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv";
 constexpr const char* kNifty500Csv =
     "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv";
+constexpr const char* kAllEquityCsv =
+    "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv";
+constexpr const char* kSmeEquityCsv =
+    "https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv";
 constexpr const char* kUserAgent =
     "Mozilla/5.0 (compatible; FinProNSE/1.0; market-data-client)";
 
@@ -264,16 +268,36 @@ std::shared_ptr<MarketSnapshot> MarketDataService::download_snapshot(
   auto snapshot = std::make_shared<MarketSnapshot>();
   snapshot->period = period;
   const bool is_nifty500 = universe == "nifty500";
+  const bool is_all_nse = universe == "nse_all";
+  const bool is_nifty50 = !is_nifty500 && !is_all_nse;
   const auto requested_universe = is_nifty500 ? std::string("nifty500")
-                                               : std::string("nifty50");
-  const auto index_url = is_nifty500 ? kNifty500Csv : kNifty50Csv;
-  const auto minimum = is_nifty500 ? std::size_t{450} : std::size_t{50};
-  const auto maximum = is_nifty500 ? std::size_t{550} : std::size_t{50};
+      : is_all_nse ? std::string("nse_all") : std::string("nifty50");
+  const auto index_url = is_nifty500 ? kNifty500Csv
+      : is_all_nse ? kAllEquityCsv : kNifty50Csv;
+  const auto minimum = is_nifty500 ? std::size_t{450}
+      : is_all_nse ? std::size_t{1000} : std::size_t{50};
+  const auto maximum = is_nifty500 ? std::size_t{550}
+      : is_all_nse ? std::size_t{5000} : std::size_t{50};
   auto constituents = parse_constituents(
-      get_url(index_url, "https://www.niftyindices.com/"), minimum, maximum);
+      get_url(index_url, is_all_nse ? "https://www.nseindia.com/"
+                                    : "https://www.niftyindices.com/"),
+      minimum, maximum);
   snapshot->universe = requested_universe;
-  snapshot->universe_label = is_nifty500 ? "NIFTY 500" : "NIFTY 50";
-  if (constituents.empty() && !is_nifty500) {
+  snapshot->universe_label = is_nifty500 ? "NIFTY 500"
+      : is_all_nse ? "All NSE equity-segment symbols" : "NIFTY 50";
+  if (is_all_nse && !constituents.empty()) {
+    const auto sme_constituents = parse_constituents(
+        get_url(kSmeEquityCsv, "https://www.nseindia.com/"), 0, maximum);
+    for (const auto& ticker : sme_constituents) {
+      if (std::find(constituents.begin(), constituents.end(), ticker) ==
+          constituents.end()) constituents.push_back(ticker);
+    }
+    if (sme_constituents.empty()) {
+      snapshot->universe_warning =
+          "The NSE main-board list loaded, but its separate SME symbol list was unavailable.";
+    }
+  }
+  if (constituents.empty() && is_nifty50) {
     constituents = fallback_tickers();
     snapshot->universe_warning =
         "The official NIFTY 50 constituent list could not be retrieved; using the built-in 50-symbol list.";
@@ -281,8 +305,8 @@ std::shared_ptr<MarketSnapshot> MarketDataService::download_snapshot(
   if (constituents.empty()) {
     snapshot->universe_count = 0;
     snapshot->total_pages = 1;
-    snapshot->universe_warning =
-        "The official NIFTY 500 constituent list could not be retrieved. Retry or choose NIFTY 50.";
+    snapshot->universe_warning = "The official " + snapshot->universe_label +
+        " symbol list could not be retrieved. Retry or choose another universe.";
     return snapshot;
   }
 
@@ -300,7 +324,7 @@ std::shared_ptr<MarketSnapshot> MarketDataService::download_snapshot(
   std::vector<std::string> page_tickers(
       constituents.begin() + static_cast<std::ptrdiff_t>(begin),
       constituents.begin() + static_cast<std::ptrdiff_t>(end));
-  snapshot->benchmark = is_nifty500 ? "^CRSLDX" : "^NSEI";
+  snapshot->benchmark = is_nifty50 ? "^NSEI" : "^CRSLDX";
 
   const auto benchmark_ticker = snapshot->benchmark;
   auto benchmark_future = std::async(std::launch::async, [&period, &benchmark_ticker] {
