@@ -40,6 +40,12 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .summary-card strong { display: block; color: var(--gold); font-size: 22px; }
 .summary-card span { color: var(--muted); font-size: 12px; }
 .section { margin: 35px 0; }
+.dashboard-title { margin: 8px 0 16px; }
+.other-stocks-section { padding: 18px; }
+.section-description { margin: -4px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.other-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.other-chart-heading { margin: 26px 0 12px; }
+.other-chart-heading h3 { margin: 0; font-size: 18px; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 14px; margin: 0 0 14px; }
 h2 { margin: 6px 0 0; font-size: clamp(23px, 3vw, 30px); }
 .filter { width: min(280px, 100%); }

@@ -18,14 +18,11 @@
   </header>
 
   <main class="container">
+    <div class="section-heading dashboard-title">
+      <div><div class="eyebrow">MAIN SCREEN</div><h2>NIFTY 500 predictions</h2></div>
+      <span class="muted">This section stays focused on NIFTY 500 constituents.</span>
+    </div>
     <section class="toolbar panel" aria-label="Screen settings">
-      <label>Stock universe
-        <select id="universe">
-          <option value="nifty500" selected>NIFTY 500 (broad universe)</option>
-          <option value="nse_all">All NSE equity-segment symbols (widest)</option>
-          <option value="nifty50">NIFTY 50</option>
-        </select>
-      </label>
       <label>Price history
         <select id="period">
           <option value="1y">1 year</option>
@@ -128,6 +125,80 @@
       </div>
       <div id="stockCharts" class="stock-list">
         <div class="panel empty-state">Each available NSE stock will have a forecast chart and a predicted-versus-actual error chart.</div>
+      </div>
+    </section>
+
+    <section id="otherStocksSection" class="section panel other-stocks-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">SEPARATE UNIVERSE</div><h2>Other NSE stocks</h2></div>
+        <span class="muted">Stocks and equity-segment symbols outside NIFTY 500</span>
+      </div>
+      <p class="section-description">Load the separate NSE list to screen stocks that are not in NIFTY 500. Its pages and filters do not change the NIFTY 500 results above.</p>
+      <div class="other-toolbar">
+        <button id="otherAnalyzeButton" class="primary" type="button">Load other NSE stocks</button>
+        <button id="otherDownloadButton" class="secondary" type="button" disabled>Download filtered CSV</button>
+        <span id="otherRunStatus" class="run-status">Other stocks have not been loaded yet.</span>
+      </div>
+      <div class="stock-filters panel other-stock-filters" aria-label="Filter other NSE stocks on this page">
+        <label>Search ticker
+          <input id="otherFilterInput" type="search" placeholder="Type a ticker">
+        </label>
+        <label>Minimum price (₹)
+          <input id="otherMinPriceFilter" type="number" min="0" step="0.01" placeholder="Any">
+        </label>
+        <label>Maximum price (₹)
+          <input id="otherMaxPriceFilter" type="number" min="0" step="0.01" placeholder="Any">
+        </label>
+        <label>Minimum predicted 1M return (%)
+          <input id="otherMinReturnFilter" type="number" step="0.1" placeholder="Any">
+        </label>
+        <label>Maximum predicted 1M return (%)
+          <input id="otherMaxReturnFilter" type="number" step="0.1" placeholder="Any">
+        </label>
+        <label>Prediction direction
+          <select id="otherDirectionFilter">
+            <option value="">Any</option><option value="UP">UP</option>
+            <option value="FLAT">FLAT</option><option value="DOWN">DOWN</option>
+          </select>
+        </label>
+        <label>History quality
+          <select id="otherQualityFilter">
+            <option value="">Any</option>
+            <option value="walk-forward validated">Walk-forward validated</option>
+            <option value="limited validation">Limited validation</option>
+            <option value="not validated">Not validated</option>
+            <option value="short history">Short history</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
+        </label>
+        <label>Maximum EWMA risk (%)
+          <input id="otherMaxVolFilter" type="number" min="0" step="0.1" placeholder="Any">
+        </label>
+        <button id="otherClearFiltersButton" class="secondary" type="button">Clear filters</button>
+        <span id="otherFilterSummary" class="filter-summary" aria-live="polite">Filters apply to this section's current page.</span>
+      </div>
+      <div class="table-wrap panel">
+        <table id="otherResultsTable">
+          <thead><tr>
+            <th>Ticker</th><th>Status</th><th>History quality</th><th>Prediction</th>
+            <th>Current price</th><th>Predicted 1M return</th><th>Predicted price</th>
+            <th>Walk-forward MAE</th><th>Validation windows</th><th>EWMA risk</th>
+          </tr></thead>
+          <tbody id="otherResultsBody"><tr><td colspan="10" class="empty-state">Load the other NSE list to begin.</td></tr></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <button id="otherPreviousPageButton" class="secondary" disabled>Previous page</button>
+        <span id="otherPageInfo" class="muted">Other NSE stocks not loaded.</span>
+        <button id="otherNextPageButton" class="secondary" disabled>Next page</button>
+      </div>
+      <div id="otherUniverseWarning" class="notice hidden"></div>
+      <div class="section-heading other-chart-heading">
+        <h3>Other-stock forecast and deviation charts</h3>
+        <span class="muted">Open a stock to load its charts.</span>
+      </div>
+      <div id="otherStockCharts" class="stock-list">
+        <div class="panel empty-state">Other-stock charts appear here after you load a page.</div>
       </div>
     </section>
 

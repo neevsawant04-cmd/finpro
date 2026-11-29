@@ -1,8 +1,10 @@
 "use strict";
 
 var lastPayload = null;
+var otherPayload = null;
 var riskChart = null;
 var currentPage = 1;
+var otherCurrentPage = 1;
 var byId = function (id) { return document.getElementById(id); };
 
 function escapeHtml(value) {
@@ -99,7 +101,7 @@ function renderScreen(payload) {
     byId("dataIssues").classList.add("hidden");
     byId("dataIssues").innerHTML = "";
   }
-  renderStockCards(stocks);
+  renderStockCards(stocks, "stockCharts", payload);
   byId("pageInfo").textContent = (payload.universe_label || "NSE") + " · page " +
     (payload.page || 1) + " of " + (payload.total_pages || 1) + " · " +
     (payload.universe_count || stocks.length) + " constituents";
@@ -145,14 +147,27 @@ function filterBound(id) {
 }
 
 function getFilteredStocks() {
-  if (!lastPayload) return [];
-  var query=byId("filterInput").value.trim().toLowerCase();
-  var minPrice=filterBound("minPriceFilter"), maxPrice=filterBound("maxPriceFilter");
-  var minReturn=filterBound("minReturnFilter"), maxReturn=filterBound("maxReturnFilter");
-  var maxVol=filterBound("maxVolFilter");
-  var direction=byId("directionFilter").value;
-  var quality=byId("qualityFilter").value;
-  return (lastPayload.stocks||[]).filter(function (stock) {
+  return getFilteredStocksFor(lastPayload, "");
+}
+
+function getFilteredStocksFor(payload, prefix) {
+  if (!payload) return [];
+  var ids=prefix ? {
+    search:"otherFilterInput", minPrice:"otherMinPriceFilter", maxPrice:"otherMaxPriceFilter",
+    minReturn:"otherMinReturnFilter", maxReturn:"otherMaxReturnFilter", maxVol:"otherMaxVolFilter",
+    direction:"otherDirectionFilter", quality:"otherQualityFilter"
+  } : {
+    search:"filterInput", minPrice:"minPriceFilter", maxPrice:"maxPriceFilter",
+    minReturn:"minReturnFilter", maxReturn:"maxReturnFilter", maxVol:"maxVolFilter",
+    direction:"directionFilter", quality:"qualityFilter"
+  };
+  var query=byId(ids.search).value.trim().toLowerCase();
+  var minPrice=filterBound(ids.minPrice), maxPrice=filterBound(ids.maxPrice);
+  var minReturn=filterBound(ids.minReturn), maxReturn=filterBound(ids.maxReturn);
+  var maxVol=filterBound(ids.maxVol);
+  var direction=byId(ids.direction).value;
+  var quality=byId(ids.quality).value;
+  return (payload.stocks||[]).filter(function (stock) {
     var search=(stock.ticker+" "+stock.prediction+" "+stock.status+" "+(stock.history_quality||"")).toLowerCase();
     var price=numberOrNull(stock.current_price);
     var predictedReturn=numberOrNull(stock.forecast_return);
@@ -197,8 +212,64 @@ function applyFilters() {
   renderRiskChart(matching.filter(function (stock) { return stock.status==="ready"; }),lastPayload.universe_label);
 }
 
-function renderStockCards(stocks) {
-  var host=byId("stockCharts");
+function otherStockRow(stock) {
+  var ready=stock.status==="ready";
+  var pill=stock.prediction==="UP"?"up":stock.prediction==="DOWN"?"down":"flat";
+  return '<tr data-ticker="'+escapeHtml(stock.ticker)+'">'+
+    '<td class="ticker">'+escapeHtml(stock.ticker)+'</td>'+
+    '<td class="'+(ready?"status-ready":"status-unavailable")+'">'+(ready?"Ready":"Unavailable")+'</td>'+
+    '<td class="quality-label">'+escapeHtml(stock.history_quality||"unknown")+'</td>'+
+    '<td><span class="pill '+pill+'">'+escapeHtml(stock.prediction||"N/A")+'</span></td>'+
+    '<td>'+money(stock.current_price)+'</td><td>'+percent(stock.forecast_return)+'</td>'+
+    '<td>'+money(stock.forecast_price)+'</td><td>'+percent(stock.validation_mae_return)+'</td>'+
+    '<td>'+(stock.validation_count||0)+'</td><td>'+percent(stock.volatility)+'</td></tr>';
+}
+
+function renderOtherScreen(payload) {
+  otherPayload=payload;
+  var stocks=payload.stocks||[];
+  byId("otherResultsBody").innerHTML=stocks.map(otherStockRow).join("");
+  renderStockCards(stocks,"otherStockCharts",payload);
+  byId("otherPageInfo").textContent=(payload.universe_label||"Other NSE stocks")+" · page "+
+    (payload.page||1)+" of "+(payload.total_pages||1)+" · "+
+    (payload.universe_count||stocks.length)+" symbols outside NIFTY 500";
+  byId("otherPreviousPageButton").disabled=(payload.page||1)<=1;
+  byId("otherNextPageButton").disabled=(payload.page||1)>=(payload.total_pages||1);
+  var available=stocks.filter(function (stock) { return stock.status==="ready"; }).length;
+  byId("otherRunStatus").textContent="Loaded "+available+" of "+stocks.length+
+    " symbols on this other-stocks page.";
+  var warnings=[];
+  if(payload.universe_warning) warnings.push(payload.universe_warning);
+  var unavailable=stocks.length-available;
+  if(unavailable) warnings.push(unavailable+" symbols on this page have no usable adjusted prices.");
+  var notice=byId("otherUniverseWarning");
+  notice.innerHTML=warnings.map(escapeHtml).join("<br>");
+  notice.classList.toggle("hidden",warnings.length===0);
+  notice.classList.toggle("error",unavailable>0);
+  applyOtherFilters();
+}
+
+function applyOtherFilters() {
+  if(!otherPayload) return;
+  var matching=getFilteredStocksFor(otherPayload,"other");
+  var tickers=new Set(matching.map(function(stock){return stock.ticker;}));
+  document.querySelectorAll("#otherResultsBody tr[data-ticker]").forEach(function(row){row.hidden=!tickers.has(row.dataset.ticker);});
+  document.querySelectorAll("#otherStockCharts details[data-ticker]").forEach(function(card){card.hidden=!tickers.has(card.dataset.ticker);});
+  var emptyRow=byId("otherFilterEmptyRow");
+  if(!matching.length&&!emptyRow){
+    emptyRow=document.createElement("tr");
+    emptyRow.id="otherFilterEmptyRow";
+    emptyRow.innerHTML='<td colspan="10" class="empty-state">No other stocks on this page match these filters.</td>';
+    byId("otherResultsBody").appendChild(emptyRow);
+  }else if(matching.length&&emptyRow){emptyRow.remove();}
+  byId("otherFilterSummary").textContent="Showing "+matching.length+" of "+(otherPayload.stocks||[]).length+
+    " other stocks on this page.";
+  byId("otherDownloadButton").disabled=matching.length===0;
+}
+
+function renderStockCards(stocks, hostId, payload) {
+  var host=byId(hostId||"stockCharts");
+  var screen=payload||lastPayload||{};
   host.innerHTML=stocks.map(function (s) {
     var ready=s.status==="ready";
     var info=ready
@@ -211,7 +282,8 @@ function renderStockCards(stocks) {
     var note=ready
       ? "Walk-forward points were generated before their target dates. Positive deviation means the actual price finished above the prediction."
       : "Charts are shown for this constituent, but no usable daily prices were returned.";
-    return '<details class="stock-card panel" data-ticker="'+escapeHtml(s.ticker)+'">'+
+    var riskFreeRate=screen.annual_risk_free_rate===undefined?0.072:screen.annual_risk_free_rate;
+    return '<details class="stock-card panel" data-ticker="'+escapeHtml(s.ticker)+'" data-universe="'+escapeHtml(screen.universe||"nifty500")+'" data-page="'+(screen.page||1)+'" data-page-size="'+(screen.page_size||25)+'" data-period="'+escapeHtml(screen.period||"5y")+'" data-risk-free-rate="'+riskFreeRate+'">'+
       '<summary>'+escapeHtml(s.ticker)+' · '+escapeHtml(s.prediction||"N/A")+' · '+percent(s.forecast_return)+'</summary>'+
       '<div class="stock-card-body"><div class="stock-meta">'+info+'</div>'+
       '<div class="graph-grid">'+
@@ -242,13 +314,13 @@ async function runSimulation(button) {
   var card=button.closest("details");
   var output=card.querySelector(".simulation-output");
   output.textContent="Running lagged-volatility simulation…";
-  var rate=inputNumber("riskFree",7.2,-10,30)/100;
+  var rate=Number(card.dataset.riskFreeRate||0.072);
   var target=inputNumber("targetVol",15,5,40)/100;
   var cost=inputNumber("costBps",10,0,100);
   try {
-    var path="/api/simulation/"+encodeURIComponent(button.dataset.ticker)+"?period="+byId("period").value+
-      "&universe="+encodeURIComponent(byId("universe").value)+
-      "&page="+(lastPayload&&lastPayload.page||1)+"&page_size="+(lastPayload&&lastPayload.page_size||25)+
+    var path="/api/simulation/"+encodeURIComponent(button.dataset.ticker)+"?period="+encodeURIComponent(card.dataset.period||byId("period").value)+
+      "&universe="+encodeURIComponent(card.dataset.universe||"nifty500")+
+      "&page="+(card.dataset.page||1)+"&page_size="+(card.dataset.pageSize||25)+
       "&risk_free_rate="+rate+"&target_volatility="+target+"&cost_bps="+cost;
     var response=await fetch(path,{headers:{Accept:"application/json"}});
     var data=await response.json();
@@ -336,10 +408,9 @@ async function analyze() {
   var button=byId("analyzeButton");
   button.disabled=true;
   byId("downloadButton").disabled=true;
-  var universe=byId("universe").value;
-  var pageSize=universe==="nifty50"?50:25;
-  var universeLabel=universe==="nifty50"?"NIFTY 50":universe==="nse_all"?"all NSE equity-segment symbols":"NIFTY 500";
-  setStatus("Loading adjusted prices for " + universeLabel + " page " + currentPage + "…");
+  var universe="nifty500";
+  var pageSize=25;
+  setStatus("Loading adjusted prices for NIFTY 500 page " + currentPage + "…");
   byId("resultsBody").innerHTML='<tr><td colspan="24" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
   try {
     var period=byId("period").value;
@@ -359,9 +430,31 @@ async function analyze() {
   }
 }
 
-function downloadCsv() {
-  var stocks=getFilteredStocks();
-  if (!stocks.length) return;
+async function analyzeOther() {
+  var button=byId("otherAnalyzeButton");
+  button.disabled=true;
+  byId("otherDownloadButton").disabled=true;
+  byId("otherRunStatus").textContent="Loading stocks outside NIFTY 500, page "+otherCurrentPage+"…";
+  byId("otherResultsBody").innerHTML='<tr><td colspan="10" class="empty-state">Loading other NSE prices…</td></tr>';
+  try {
+    var period=byId("period").value;
+    var rate=inputNumber("riskFree",7.2,-10,30)/100;
+    var response=await fetch("/api/screen?period="+encodeURIComponent(period)+
+      "&risk_free_rate="+encodeURIComponent(rate)+"&universe=nse_other&page="+otherCurrentPage+
+      "&page_size=25",{headers:{Accept:"application/json"}});
+    var payload=await response.json();
+    if(!response.ok) throw new Error(payload.error||("Request failed ("+response.status+")"));
+    otherCurrentPage=payload.page||otherCurrentPage;
+    renderOtherScreen(payload);
+  }catch(error){
+    byId("otherRunStatus").textContent="Could not load other NSE stocks: "+error.message;
+    byId("otherResultsBody").innerHTML='<tr><td colspan="10" class="empty-state">'+escapeHtml(error.message)+'</td></tr>';
+  }finally{button.disabled=false;}
+}
+
+function downloadCsvFor(payload, filteredStocks, filenamePrefix) {
+  var stocks=filteredStocks;
+  if (!payload || !stocks.length) return;
   var columns=[
     ["ticker","Ticker"],["status","Status"],["history_quality","History quality"],
     ["observations","Daily observations"],["prediction","Prediction"],
@@ -385,14 +478,16 @@ function downloadCsv() {
   var blob=new Blob([lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
   var link=document.createElement("a");
   link.href=URL.createObjectURL(blob);
-  link.download="finpro_"+(lastPayload.universe||"nse")+"_page_"+(lastPayload.page||1)+"_filtered_"+lastPayload.period+".csv";
+  link.download="finpro_"+(filenamePrefix||payload.universe||"nse")+"_page_"+(payload.page||1)+"_filtered_"+payload.period+".csv";
   link.click();
   URL.revokeObjectURL(link.href);
 }
 
+function downloadCsv() { downloadCsvFor(lastPayload,getFilteredStocks(),"nifty500"); }
+function downloadOtherCsv() { downloadCsvFor(otherPayload,getFilteredStocksFor(otherPayload,"other"),"nse_other"); }
+
 byId("analyzeButton").addEventListener("click",analyze);
 byId("downloadButton").addEventListener("click",downloadCsv);
-byId("universe").addEventListener("change",function () { currentPage=1; analyze(); });
 byId("previousPageButton").addEventListener("click",function () { currentPage=Math.max(1,currentPage-1); analyze(); });
 byId("nextPageButton").addEventListener("click",function () { currentPage+=1; analyze(); });
 [
@@ -408,4 +503,20 @@ byId("clearFiltersButton").addEventListener("click",function () {
   byId("directionFilter").value="";
   byId("qualityFilter").value="";
   applyFilters();
+});
+
+byId("otherAnalyzeButton").addEventListener("click",analyzeOther);
+byId("otherDownloadButton").addEventListener("click",downloadOtherCsv);
+byId("otherPreviousPageButton").addEventListener("click",function(){otherCurrentPage=Math.max(1,otherCurrentPage-1);analyzeOther();});
+byId("otherNextPageButton").addEventListener("click",function(){otherCurrentPage+=1;analyzeOther();});
+[
+  "otherFilterInput","otherMinPriceFilter","otherMaxPriceFilter","otherMinReturnFilter",
+  "otherMaxReturnFilter","otherDirectionFilter","otherQualityFilter","otherMaxVolFilter"
+].forEach(function(id){byId(id).addEventListener("input",applyOtherFilters);byId(id).addEventListener("change",applyOtherFilters);});
+byId("otherClearFiltersButton").addEventListener("click",function(){
+  ["otherFilterInput","otherMinPriceFilter","otherMaxPriceFilter","otherMinReturnFilter","otherMaxReturnFilter","otherMaxVolFilter"]
+    .forEach(function(id){byId(id).value="";});
+  byId("otherDirectionFilter").value="";
+  byId("otherQualityFilter").value="";
+  applyOtherFilters();
 });

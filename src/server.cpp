@@ -33,7 +33,7 @@ bool valid_period(const std::string& value) {
 }
 
 bool valid_universe(const std::string& value) {
-  return value == "nifty50" || value == "nifty500" || value == "nse_all";
+  return value == "nifty50" || value == "nifty500" || value == "nse_all" || value == "nse_other";
 }
 
 std::string query_value(const httplib::Request& request, const std::string& key,
@@ -67,7 +67,7 @@ bool read_universe_page(const httplib::Request& request, std::string& universe,
                         httplib::Response& response) {
   universe = query_value(request, "universe", "nifty500");
   if (!valid_universe(universe)) {
-    send_json(response, {{"error", "universe must be nifty50, nifty500, or nse_all"}}, 400);
+    send_json(response, {{"error", "universe must be nifty50, nifty500, nse_all, or nse_other"}}, 400);
     return false;
   }
   const auto default_page_size = universe == "nifty50" ? std::size_t{50}
@@ -189,6 +189,9 @@ void run_server(MarketDataService& market_data, const std::string& host,
         {{"market", "Indian Market (NSE)"}, {"universe", "nifty500"},
          {"benchmark", "^CRSLDX"}, {"currency", "INR"}, {"constituent_count", 500}},
         {{"market", "Indian Market (NSE)"}, {"universe", "nse_all"},
+         {"benchmark", "^CRSLDX"}, {"currency", "INR"},
+         {"constituent_count", nullptr}, {"dynamic_constituent_count", true}},
+        {{"market", "Indian Market (NSE)"}, {"universe", "nse_other"},
          {"benchmark", "^CRSLDX"}, {"currency", "INR"},
          {"constituent_count", nullptr}, {"dynamic_constituent_count", true}}
     }));

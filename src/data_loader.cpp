@@ -159,6 +159,50 @@ std::vector<std::string> parse_constituents(const std::string& csv,
       ? result : std::vector<std::string>{};
 }
 
+std::vector<std::string> load_constituents(const std::string& universe,
+                                           std::string& warning) {
+  if (universe == "nifty50") {
+    auto tickers = parse_constituents(
+        get_url(kNifty50Csv, "https://www.niftyindices.com/"), 50, 50);
+    if (tickers.empty()) {
+      warning = "The official NIFTY 50 constituent list could not be retrieved; using the built-in 50-symbol list.";
+      return fallback_tickers();
+    }
+    return tickers;
+  }
+  if (universe == "nifty500") {
+    return parse_constituents(
+        get_url(kNifty500Csv, "https://www.niftyindices.com/"), 450, 550);
+  }
+
+  auto tickers = parse_constituents(
+      get_url(kAllEquityCsv, "https://www.nseindia.com/"), 1000, 5000);
+  if (tickers.empty()) return {};
+  const auto sme_tickers = parse_constituents(
+      get_url(kSmeEquityCsv, "https://www.nseindia.com/"), 0, 5000);
+  for (const auto& ticker : sme_tickers) {
+    if (std::find(tickers.begin(), tickers.end(), ticker) == tickers.end())
+      tickers.push_back(ticker);
+  }
+  if (sme_tickers.empty()) {
+    warning = "The NSE main-board list loaded, but its separate SME symbol list was unavailable.";
+  }
+  if (universe != "nse_other") return tickers;
+
+  const auto nifty500_tickers = parse_constituents(
+      get_url(kNifty500Csv, "https://www.niftyindices.com/"), 450, 550);
+  if (nifty500_tickers.empty()) {
+    warning = "The NIFTY 500 member list could not be loaded, so outside-index stocks cannot be separated safely.";
+    return {};
+  }
+  tickers.erase(std::remove_if(tickers.begin(), tickers.end(),
+      [&](const std::string& ticker) {
+        return std::find(nifty500_tickers.begin(), nifty500_tickers.end(), ticker) !=
+               nifty500_tickers.end();
+      }), tickers.end());
+  return tickers;
+}
+
 std::string date_from_timestamp(long long timestamp) {
   using namespace std::chrono;
   const year_month_day date{floor<days>(sys_seconds{seconds{timestamp}})};
@@ -268,45 +312,22 @@ std::shared_ptr<MarketSnapshot> MarketDataService::download_snapshot(
   auto snapshot = std::make_shared<MarketSnapshot>();
   snapshot->period = period;
   const bool is_nifty500 = universe == "nifty500";
-  const bool is_all_nse = universe == "nse_all";
-  const bool is_nifty50 = !is_nifty500 && !is_all_nse;
-  const auto requested_universe = is_nifty500 ? std::string("nifty500")
-      : is_all_nse ? std::string("nse_all") : std::string("nifty50");
-  const auto index_url = is_nifty500 ? kNifty500Csv
-      : is_all_nse ? kAllEquityCsv : kNifty50Csv;
-  const auto minimum = is_nifty500 ? std::size_t{450}
-      : is_all_nse ? std::size_t{1000} : std::size_t{50};
-  const auto maximum = is_nifty500 ? std::size_t{550}
-      : is_all_nse ? std::size_t{5000} : std::size_t{50};
-  auto constituents = parse_constituents(
-      get_url(index_url, is_all_nse ? "https://www.nseindia.com/"
-                                    : "https://www.niftyindices.com/"),
-      minimum, maximum);
+  const bool is_nifty50 = universe == "nifty50";
+  const bool is_nse_other = universe == "nse_other";
+  const auto requested_universe = universe;
   snapshot->universe = requested_universe;
   snapshot->universe_label = is_nifty500 ? "NIFTY 500"
-      : is_all_nse ? "All NSE equity-segment symbols" : "NIFTY 50";
-  if (is_all_nse && !constituents.empty()) {
-    const auto sme_constituents = parse_constituents(
-        get_url(kSmeEquityCsv, "https://www.nseindia.com/"), 0, maximum);
-    for (const auto& ticker : sme_constituents) {
-      if (std::find(constituents.begin(), constituents.end(), ticker) ==
-          constituents.end()) constituents.push_back(ticker);
-    }
-    if (sme_constituents.empty()) {
-      snapshot->universe_warning =
-          "The NSE main-board list loaded, but its separate SME symbol list was unavailable.";
-    }
-  }
-  if (constituents.empty() && is_nifty50) {
-    constituents = fallback_tickers();
-    snapshot->universe_warning =
-        "The official NIFTY 50 constituent list could not be retrieved; using the built-in 50-symbol list.";
-  }
+      : is_nifty50 ? "NIFTY 50"
+      : is_nse_other ? "Other NSE symbols (outside NIFTY 500)"
+      : "All NSE equity-segment symbols";
+  auto constituents = load_constituents(universe, snapshot->universe_warning);
   if (constituents.empty()) {
     snapshot->universe_count = 0;
     snapshot->total_pages = 1;
-    snapshot->universe_warning = "The official " + snapshot->universe_label +
-        " symbol list could not be retrieved. Retry or choose another universe.";
+    if (snapshot->universe_warning.empty()) {
+      snapshot->universe_warning = "The official " + snapshot->universe_label +
+          " symbol list could not be retrieved. Retry or choose another universe.";
+    }
     return snapshot;
   }
 

@@ -1,11 +1,11 @@
 # FinPro - NSE Stock Risk & Return
 
-FinPro screens NSE symbols using NIFTY 50, NIFTY 500, or the widest available NSE equity-segment lists. The C++ service downloads adjusted prices, estimates risk and return, serves a REST API, and hosts a browser dashboard. The browser dashboard is HTML/CSS/JavaScript and draws lazy-loaded per-stock charts with Chart.js; the data, API, market calculations, bootstrap and backtest are implemented in C++.
+FinPro keeps NIFTY 500 predictions in a dedicated dashboard section and offers a separate paged screen for NSE equity-segment symbols outside that index. The C++ service downloads adjusted prices, estimates risk and return, serves a REST API, and hosts a browser dashboard. The browser dashboard is HTML/CSS/JavaScript and draws lazy-loaded per-stock charts with Chart.js; the data, API, market calculations, bootstrap and backtest are implemented in C++.
 
 ## Features
 
 - Current NIFTY 50 or NIFTY 500 constituents are loaded from NSE Indices. If its live list is unavailable, NIFTY 50 has a built-in fallback; NIFTY 500 reports the provider issue rather than silently showing a smaller universe.
-- The widest option reads NSE's available equity-segment master and adds the separate SME list. Its size changes with exchange listings. This exchange list can include instruments beyond ordinary large-cap company shares, and third-party history coverage varies.
+- The separate other-stocks screen subtracts current NIFTY 500 members from NSE's equity-segment master and SME list. Its size changes with exchange listings. This exchange list can include instruments beyond ordinary large-cap company shares, and third-party history coverage varies.
 - NIFTY 500 is split into pages of 25 stocks (NIFTY 50 is one page), keeping each request within serverless runtime and provider limits. Yahoo Finance chart data is requested in parallel with a cap of eight concurrent stock downloads and cached for 20 minutes.
 - Each stock displays a one-month direction, point return, predicted price, 90% historical range, adjusted-price chart and a walk-forward predicted-versus-actual price/deviation chart.
 - Monthly walk-forward forecasts start with at least 252 earlier daily closes and predict the next 21 sessions. MAE and bias are calculated from those held-out targets. The dashboard labels short histories, missing validation and limited validation so a larger universe does not make weak data look more certain.
@@ -74,7 +74,8 @@ The container listens on 0.0.0.0 and honors the host-provided PORT. Connect the 
 - GET /api/health
 - GET /api/markets
 - GET /api/screen?period=5y&universe=nifty500&page=1&page_size=25&risk_free_rate=0.072
-- Use `universe=nse_all` on the screen endpoint for the broadest NSE equity-segment list.
+- GET /api/screen?period=5y&universe=nse_other&page=1&page_size=25&risk_free_rate=0.072
+- `universe=nse_other` returns NSE equity-segment symbols outside current NIFTY 500 membership.
 - GET /api/metrics/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25
 - GET /api/history/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25
 - GET /api/simulation/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25&target_volatility=0.15&cost_bps=10
