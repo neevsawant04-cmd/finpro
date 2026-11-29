@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111315">
+  <title>FinPro | NSE Risk & Return</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="hero">
+    <div class="eyebrow">FINPRO · NIFTY 50 · QUANTITATIVE SCREEN</div>
+    <h1>Stock Risk &amp; Return</h1>
+    <p>Conservative 21-session forecasts, historical risk measures, and walk-forward forecast errors.</p>
+    <div class="hero-note">Forecasts are estimates, not guarantees. A model cannot prevent market losses.</div>
+  </header>
+
+  <main class="container">
+    <section class="toolbar panel" aria-label="Screen settings">
+      <label>Price history
+        <select id="period">
+          <option value="1y">1 year</option>
+          <option value="3y">3 years</option>
+          <option value="5y" selected>5 years (recommended)</option>
+        </select>
+      </label>
+      <label>Annual risk-free rate (%)
+        <input id="riskFree" type="number" min="-10" max="30" step="0.05" value="7.20">
+      </label>
+      <label>Simulation target volatility (%)
+        <input id="targetVol" type="number" min="5" max="40" step="1" value="15">
+      </label>
+      <label>Estimated transaction cost (bps)
+        <input id="costBps" type="number" min="0" max="100" step="1" value="10">
+      </label>
+      <button id="analyzeButton" class="primary">Analyze 50 NSE stocks</button>
+      <button id="downloadButton" class="secondary" disabled>Download CSV</button>
+      <span id="runStatus" class="run-status">Ready to analyze.</span>
+    </section>
+
+    <section class="warning panel">
+      <strong>How to read these predictions</strong>
+      <p>The point estimate shrinks historical log-return drift toward the selected risk-free rate. The 90% price range uses a five-day block bootstrap of historical returns. Validation starts with 252 sessions, predicts the next 21 sessions, and moves forward one month at a time. Error charts show only those out-of-sample predictions versus prices observed later.</p>
+    </section>
+
+    <div id="universeWarning" class="notice hidden"></div>
+    <section id="summary" class="summary-grid" aria-live="polite"></section>
+
+    <section class="section">
+      <div class="section-heading">
+        <div><div class="eyebrow">UNIVERSE VIEW</div><h2>50-stock screen</h2></div>
+        <input id="filterInput" class="filter" type="search" placeholder="Filter ticker or prediction" aria-label="Filter stock table">
+      </div>
+      <div class="table-wrap panel">
+        <table id="resultsTable">
+          <thead><tr>
+            <th>Ticker</th><th>Status</th><th>Prediction</th><th>Current price</th>
+            <th>1M return</th><th>Predicted price</th><th>90% range</th><th>CAGR</th>
+            <th>Shrunk annual return</th><th>Signal weight</th><th>Walk-forward MAE</th>
+            <th>Windows</th><th>EWMA vol</th><th>Historical vol</th><th>VaR 95% (1M)</th>
+            <th>CVaR 95% (1M)</th><th>Worst 1M loss</th><th>Beta</th><th>Max drawdown</th>
+            <th>Sharpe</th><th>Sortino</th><th>CAPM alpha</th><th>R²</th>
+          </tr></thead>
+          <tbody id="resultsBody"><tr><td colspan="23" class="empty-state">Run the screen to load current data.</td></tr></tbody>
+        </table>
+      </div>
+      <div id="dataIssues" class="data-issues hidden"></div>
+    </section>
+
+    <section class="section panel risk-panel">
+      <div class="section-heading"><div><div class="eyebrow">PORTFOLIO OVERVIEW</div><h2>Risk versus return</h2></div></div>
+      <div class="chart-box"><canvas id="riskReturnChart" aria-label="Risk versus return scatter chart"></canvas></div>
+    </section>
+
+    <section class="section">
+      <div class="section-heading">
+        <div><div class="eyebrow">STOCK-BY-STOCK</div><h2>Forecast and deviation charts</h2></div>
+        <span class="muted">Open a stock to load its two charts.</span>
+      </div>
+      <div id="stockCharts" class="stock-list">
+        <div class="panel empty-state">Each available NSE stock will have a forecast chart and a predicted-versus-actual error chart.</div>
+      </div>
+    </section>
+
+    <details class="panel methodology">
+      <summary>Risk metrics and method</summary>
+      <div class="method-grid">
+        <p><b>Expected return:</b> a posterior annual log-drift estimate with a zero-excess-return prior and Newey-West uncertainty correction. This shrinks noisy historical means.</p>
+        <p><b>Forecast range:</b> 12,000 five-day block-bootstrap paths across 21 trading sessions, retaining short-term return clustering and non-normal tails.</p>
+        <p><b>Walk-forward error:</b> monthly non-overlapping 21-session forecasts, with at least 252 earlier closing prices at each forecast origin. MAE is shown in both return and price terms.</p>
+        <p><b>Risk:</b> EWMA volatility, downside deviation, historical 1M VaR/CVaR, maximum drawdown and market beta use adjusted daily prices and the NIFTY 50 benchmark.</p>
+        <p><b>Limits:</b> prices can gap; historical distributions can change; current index membership creates survivorship bias. Data access and coverage depend on the upstream market-data provider.</p>
+      </div>
+    </details>
+  </main>
+  <footer>FinPro is an educational research tool. It is not investment advice and does not guarantee accuracy or profits.</footer>
+</body>
+</html>
+

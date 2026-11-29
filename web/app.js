@@ -1,0 +1,320 @@
+"use strict";
+
+var lastPayload = null;
+var riskChart = null;
+var byId = function (id) { return document.getElementById(id); };
+
+function escapeHtml(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .replace(/[&<>"']/g, function (ch) {
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+    });
+}
+function numberOrNull(value) {
+  var n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+function percent(value) {
+  var n = numberOrNull(value);
+  return n === null ? "—" : (n * 100).toFixed(2) + "%";
+}
+function money(value) {
+  var n = numberOrNull(value);
+  return n === null ? "—" : "₹" + n.toLocaleString("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function fixed(value) {
+  var n = numberOrNull(value);
+  return n === null ? "—" : n.toFixed(2);
+}
+function setStatus(message) { byId("runStatus").textContent = message; }
+
+function renderScreen(payload) {
+  lastPayload = payload;
+  var stocks = payload.stocks || [];
+  byId("resultsBody").innerHTML = stocks.map(function (s) {
+    var ready = s.status === "ready";
+    var pill = s.prediction === "UP" ? "up" : s.prediction === "DOWN" ? "down" : "flat";
+    var range = ready ? money(s.forecast_lower_price) + " – " + money(s.forecast_upper_price) : "—";
+    var search = (s.ticker + " " + s.prediction + " " + s.status).toLowerCase();
+    return '<tr data-ticker="' + escapeHtml(s.ticker) + '" data-search="' + escapeHtml(search) + '">' +
+      '<td class="ticker">' + escapeHtml(s.ticker) + '</td>' +
+      '<td class="' + (ready ? "status-ready" : "status-unavailable") + '">' + (ready ? "Ready" : "Unavailable") + '</td>' +
+      '<td><span class="pill ' + pill + '">' + escapeHtml(s.prediction || "N/A") + '</span></td>' +
+      '<td>' + money(s.current_price) + '</td><td>' + percent(s.forecast_return) + '</td>' +
+      '<td>' + money(s.forecast_price) + '</td><td>' + range + '</td><td>' + percent(s.cagr) + '</td>' +
+      '<td>' + percent(s.expected_return) + '</td><td>' + percent(s.return_signal_weight) + '</td>' +
+      '<td>' + percent(s.validation_mae_return) + '</td><td>' + (s.validation_count || 0) + '</td>' +
+      '<td>' + percent(s.volatility) + '</td><td>' + percent(s.historical_volatility) + '</td>' +
+      '<td>' + percent(s.var95_1m) + '</td><td>' + percent(s.cvar95_1m) + '</td>' +
+      '<td>' + percent(s.worst_1m_loss) + '</td><td>' + fixed(s.beta) + '</td>' +
+      '<td>' + percent(s.max_drawdown) + '</td><td>' + fixed(s.sharpe) + '</td>' +
+      '<td>' + fixed(s.sortino) + '</td><td>' + percent(s.jensen_alpha) + '</td>' +
+      '<td>' + fixed(s.r_squared) + '</td></tr>';
+  }).join("");
+
+  var available = stocks.filter(function (s) { return s.status === "ready"; });
+  var avg = available.length ? available.reduce(function (sum, s) {
+    return sum + (numberOrNull(s.forecast_return) || 0);
+  }, 0) / available.length : null;
+  var vols = available.map(function (s) { return numberOrNull(s.volatility); })
+    .filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
+  var median = vols.length ? vols[Math.floor(vols.length / 2)] : null;
+  var cards = [
+    [available.length + " / " + stocks.length, "stocks with usable adjusted prices"],
+    [percent(avg), "mean one-month point estimate"],
+    [percent(median), "median EWMA annual volatility"],
+    [payload.period, "historical lookback"]
+  ];
+  byId("summary").innerHTML = cards.map(function (item) {
+    return '<div class="summary-card"><strong>' + escapeHtml(item[0]) +
+      '</strong><span>' + escapeHtml(item[1]) + '</span></div>';
+  }).join("");
+
+  var unavailable = stocks.filter(function (s) { return s.status !== "ready"; });
+  var warnings = [];
+  if (payload.universe_warning) warnings.push(payload.universe_warning);
+  if (unavailable.length) warnings.push(unavailable.length + " symbols returned no usable prices.");
+  var notice = byId("universeWarning");
+  notice.innerHTML = warnings.map(escapeHtml).join("<br>");
+  notice.classList.toggle("hidden", warnings.length === 0);
+  notice.classList.toggle("error", unavailable.length > 0);
+
+  if (unavailable.length) {
+    byId("dataIssues").innerHTML = "<strong>Data loading details</strong><ul>" +
+      unavailable.map(function (s) {
+        return "<li><b>" + escapeHtml(s.ticker) + ":</b> " +
+          escapeHtml(s.error || "No price history returned.") + "</li>";
+      }).join("") + "</ul>";
+    byId("dataIssues").classList.remove("hidden");
+  } else {
+    byId("dataIssues").classList.add("hidden");
+    byId("dataIssues").innerHTML = "";
+  }
+  renderRiskChart(available);
+  renderStockCards(stocks);
+  byId("downloadButton").disabled = stocks.length === 0;
+  setStatus("Loaded " + available.length + " of " + stocks.length +
+    " NIFTY 50 symbols. Market data is cached for 20 minutes.");
+}
+
+function renderRiskChart(stocks) {
+  if (riskChart) riskChart.destroy();
+  var points = stocks.filter(function (s) {
+    return numberOrNull(s.volatility) !== null && numberOrNull(s.expected_return) !== null;
+  }).map(function (s) {
+    return {x:s.volatility * 100, y:s.expected_return * 100, ticker:s.ticker,
+      forecast:s.forecast_return, beta:s.beta};
+  });
+  riskChart = new Chart(byId("riskReturnChart"), {
+    type:"scatter",
+    data:{datasets:[{label:"NIFTY 50 stocks", data:points, backgroundColor:"#ffcc3e", pointRadius:6}]},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:"#c9cbd0"}}, tooltip:{callbacks:{label:function (ctx) {
+        var p=ctx.raw;
+        return p.ticker + ": vol " + p.x.toFixed(1) + "%, return " + p.y.toFixed(1) +
+          "%, forecast " + percent(p.forecast) + ", beta " + fixed(p.beta);
+      }}}},
+      scales:{
+        x:{title:{display:true,text:"EWMA annual volatility (%)",color:"#c9cbd0"},ticks:{color:"#a5a8ad"},grid:{color:"#303237"}},
+        y:{title:{display:true,text:"Shrunk annual return estimate (%)",color:"#c9cbd0"},ticks:{color:"#a5a8ad"},grid:{color:"#303237"}}
+      }
+    }
+  });
+}
+
+function renderStockCards(stocks) {
+  var host=byId("stockCharts");
+  host.innerHTML=stocks.map(function (s) {
+    var ready=s.status==="ready";
+    var info=ready
+      ? '<span><b>Forecast price:</b> '+money(s.forecast_price)+'</span>'+
+        '<span><b>90% historical range:</b> '+money(s.forecast_lower_price)+' to '+money(s.forecast_upper_price)+'</span>'+
+        '<span><b>Bootstrap positive-return share:</b> '+percent(s.probability_positive)+'</span>'+
+        '<span><b>Validation windows:</b> '+(s.validation_count||0)+'</span>'
+      : '<span class="status-unavailable">'+escapeHtml(s.error||"Price data unavailable.")+'</span>';
+    var note=ready
+      ? "Walk-forward points were generated before their target dates. Positive deviation means the actual price finished above the prediction."
+      : "Charts are shown for this constituent, but no usable daily prices were returned.";
+    return '<details class="stock-card panel" data-ticker="'+escapeHtml(s.ticker)+'">'+
+      '<summary>'+escapeHtml(s.ticker)+' · '+escapeHtml(s.prediction||"N/A")+' · '+percent(s.forecast_return)+'</summary>'+
+      '<div class="stock-card-body"><div class="stock-meta">'+info+'</div>'+
+      '<div class="graph-grid">'+
+      '<section class="graph-panel"><h3>Adjusted price and 21-session forecast</h3><div class="graph-canvas"><canvas data-chart="forecast"></canvas></div></section>'+
+      '<section class="graph-panel"><h3>Walk-forward actual versus predicted price and deviation</h3><div class="graph-canvas"><canvas data-chart="deviation"></canvas></div></section>'+
+      '</div><p class="graph-note">'+note+'</p>'+(
+        ready ? '<div class="simulation-row"><button class="secondary simulation-button" data-ticker="'+escapeHtml(s.ticker)+'">Run volatility-control simulation</button><span class="simulation-output"></span></div><div class="chart-box simulation-chart hidden"><canvas data-chart="simulation"></canvas></div>' : '')+
+      '</div></details>';
+  }).join("");
+
+  host.querySelectorAll("details.stock-card").forEach(function (card) {
+    card.addEventListener("toggle", function () {
+      if (!card.open || card.dataset.charted) return;
+      card.dataset.charted="true";
+      var stock=stocks.find(function (s) { return s.ticker===card.dataset.ticker; });
+      if (!stock || stock.status!=="ready") return;
+      makeForecastChart(card.querySelector('[data-chart="forecast"]'), stock);
+      makeErrorChart(card.querySelector('[data-chart="deviation"]'), stock);
+    });
+  });
+  host.querySelectorAll(".simulation-button").forEach(function (button) {
+    button.addEventListener("click", function () { runSimulation(button); });
+  });
+}
+
+async function runSimulation(button) {
+  button.disabled=true;
+  var card=button.closest("details");
+  var output=card.querySelector(".simulation-output");
+  output.textContent="Running lagged-volatility simulation…";
+  var rate=Math.max(-10,Math.min(30,Number(byId("riskFree").value)||7.2))/100;
+  var target=Math.max(5,Math.min(40,Number(byId("targetVol").value)||15))/100;
+  var cost=Math.max(0,Math.min(100,Number(byId("costBps").value)||0));
+  try {
+    var path="/api/simulation/"+encodeURIComponent(button.dataset.ticker)+"?period="+byId("period").value+
+      "&risk_free_rate="+rate+"&target_volatility="+target+"&cost_bps="+cost;
+    var response=await fetch(path,{headers:{Accept:"application/json"}});
+    var data=await response.json();
+    if (!response.ok) throw new Error(data.error||"Simulation failed.");
+    var summary=data.summary;
+    output.textContent="After-cost risk-control return "+percent(summary.strategy_total_return)+
+      "; buy-and-hold stock "+percent(summary.stock_buy_hold_return)+
+      "; estimated cost drag "+percent(summary.estimated_cost_drag)+".";
+    var canvas=card.querySelector('[data-chart="simulation"]');
+    canvas.closest(".simulation-chart").classList.remove("hidden");
+    if (canvas._chart) canvas._chart.destroy();
+    canvas._chart=new Chart(canvas,{
+      type:"line",data:{labels:data.wealth.map(function (p) { return p.date; }),datasets:[
+        {label:"Risk control after costs",data:data.wealth.map(function (p) { return p.risk_control; }),borderColor:"#ffcc3e",pointRadius:0,borderWidth:2},
+        {label:"Stock buy-and-hold",data:data.wealth.map(function (p) { return p.buy_hold_stock; }),borderColor:"#64b5f6",pointRadius:0,borderWidth:1.5},
+        {label:"NIFTY buy-and-hold",data:data.wealth.map(function (p) { return p.buy_hold_nifty; }),borderColor:"#9c83d4",pointRadius:0,borderWidth:1.5}
+      ]},options:chartTheme({x:{ticks:{maxTicksLimit:8}},y:{title:{display:true,text:"Cumulative value, start = 1.0"}}})
+    });
+  } catch (error) {
+    output.textContent=error.message;
+  } finally {
+    button.disabled=false;
+  }
+}
+
+function chartTheme(scales) {
+  return {
+    responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false},
+    plugins:{legend:{position:"bottom",labels:{color:"#bfc2c7",boxWidth:12,font:{size:10}}}},
+    scales:Object.fromEntries(Object.entries(scales).map(function (entry) {
+      var key=entry[0], settings=entry[1];
+      return [key,{ticks:{color:"#9fa2a7",maxTicksLimit:7},grid:{color:"#303237"},...settings}];
+    }))
+  };
+}
+
+function makeForecastChart(canvas, stock) {
+  var prices=stock.prices||[];
+  if (!prices.length) return;
+  var labels=prices.map(function (p) { return p.date; });
+  var actual=prices.map(function (p) { return p.price; });
+  var future=new Date(labels[labels.length-1]+"T00:00:00");
+  future.setDate(future.getDate()+29);
+  labels.push(future.toISOString().slice(0,10));
+  var forecast=new Array(labels.length).fill(null);
+  forecast[forecast.length-2]=actual[actual.length-1];
+  forecast[forecast.length-1]=stock.forecast_price;
+  var low=new Array(labels.length).fill(null), high=new Array(labels.length).fill(null);
+  low[low.length-1]=stock.forecast_lower_price;
+  high[high.length-1]=stock.forecast_upper_price;
+  new Chart(canvas,{
+    type:"line",
+    data:{labels:labels,datasets:[
+      {label:"Adjusted close",data:actual.concat([null]),borderColor:"#64b5f6",pointRadius:0,borderWidth:2,tension:.16,spanGaps:false},
+      {label:"Forecast path",data:forecast,borderColor:"#ffcc3e",borderDash:[7,5],pointRadius:3,borderWidth:2,spanGaps:false},
+      {label:"90% lower range",data:low,borderColor:"#80904b",pointRadius:4,pointStyle:"triangle",showLine:false},
+      {label:"90% upper range",data:high,borderColor:"#80904b",pointRadius:4,pointStyle:"triangle",showLine:false}
+    ]},
+    options:chartTheme({y:{title:{display:true,text:"Adjusted price (INR)"}},x:{ticks:{maxTicksLimit:8}}})
+  });
+}
+
+function makeErrorChart(canvas, stock) {
+  var points=stock.validation||[];
+  if (!points.length) {
+    canvas.parentElement.innerHTML='<div class="empty-state">Need more than one year of daily prices for walk-forward validation.</div>';
+    return;
+  }
+  new Chart(canvas,{
+    data:{labels:points.map(function (p) { return p.target_date; }),datasets:[
+      {type:"line",label:"Actual price",data:points.map(function (p) { return p.actual_price; }),borderColor:"#64b5f6",pointRadius:2,borderWidth:2,yAxisID:"price"},
+      {type:"line",label:"Predicted price",data:points.map(function (p) { return p.predicted_price; }),borderColor:"#ffcc3e",borderDash:[6,4],pointRadius:2,borderWidth:2,yAxisID:"price"},
+      {type:"bar",label:"Price deviation (%)",data:points.map(function (p) { return p.deviation_percent*100; }),backgroundColor:"rgba(239,83,80,.5)",borderColor:"#ef5350",borderWidth:1,yAxisID:"deviation"}
+    ]},
+    options:chartTheme({
+      x:{ticks:{maxTicksLimit:8}},
+      price:{type:"linear",position:"left",title:{display:true,text:"Price (INR)"}},
+      deviation:{type:"linear",position:"right",title:{display:true,text:"Actual - predicted (%)"},
+        grid:{drawOnChartArea:false},ticks:{callback:function (v) { return v+"%"; }}}
+    })
+  });
+}
+
+async function analyze() {
+  var button=byId("analyzeButton");
+  button.disabled=true;
+  byId("downloadButton").disabled=true;
+  setStatus("Loading adjusted prices for the NIFTY 50. The first request can take a minute.");
+  byId("resultsBody").innerHTML='<tr><td colspan="23" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
+  try {
+    var period=byId("period").value;
+    var rate=Math.max(-10,Math.min(30,Number(byId("riskFree").value)||7.2))/100;
+    var response=await fetch("/api/screen?period="+encodeURIComponent(period)+
+      "&risk_free_rate="+encodeURIComponent(rate),{headers:{Accept:"application/json"}});
+    var payload=await response.json();
+    if (!response.ok) throw new Error(payload.error||("Request failed ("+response.status+")"));
+    renderScreen(payload);
+  } catch (error) {
+    setStatus("Screen failed: "+error.message);
+    byId("resultsBody").innerHTML='<tr><td colspan="23" class="empty-state">'+escapeHtml(error.message)+'</td></tr>';
+  } finally {
+    button.disabled=false;
+  }
+}
+
+function downloadCsv() {
+  if (!lastPayload || !lastPayload.stocks || !lastPayload.stocks.length) return;
+  var columns=[
+    ["ticker","Ticker"],["status","Status"],["prediction","Prediction"],
+    ["current_price","Current price INR"],["forecast_return","Predicted 1M return"],
+    ["forecast_price","Predicted price INR"],["forecast_lower_price","90% lower INR"],
+    ["forecast_upper_price","90% upper INR"],["cagr","CAGR"],
+    ["expected_return","Shrunk annual return"],["return_signal_weight","Return signal weight"],
+    ["validation_mae_return","Walk-forward return MAE"],
+    ["validation_mae_price","Walk-forward price MAE INR"],["validation_count","Validation windows"],
+    ["volatility","EWMA volatility"],["historical_volatility","Historical volatility"],
+    ["var95_1m","Historical VaR 95% 1M"],["cvar95_1m","Historical CVaR 95% 1M"],
+    ["worst_1m_loss","Worst historical 1M loss"],["beta","Beta"],
+    ["max_drawdown","Max drawdown"],["sharpe","Sharpe"],["sortino","Sortino"],
+    ["jensen_alpha","CAPM alpha"],["r_squared","CAPM R-squared"]
+  ];
+  var quote=function (v) { return '"'+String(v===null||v===undefined?"":v).replace(/"/g,'""')+'"'; };
+  var lines=[columns.map(function (c) { return quote(c[1]); }).join(",")];
+  lastPayload.stocks.forEach(function (stock) {
+    lines.push(columns.map(function (c) { return quote(stock[c[0]]); }).join(","));
+  });
+  var blob=new Blob([lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
+  var link=document.createElement("a");
+  link.href=URL.createObjectURL(blob);
+  link.download="finpro_nse_"+lastPayload.period+".csv";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+byId("analyzeButton").addEventListener("click",analyze);
+byId("downloadButton").addEventListener("click",downloadCsv);
+byId("filterInput").addEventListener("input",function (event) {
+  var query=event.target.value.trim().toLowerCase();
+  document.querySelectorAll("#resultsBody tr[data-search]").forEach(function (row) {
+    row.hidden=!row.dataset.search.includes(query);
+  });
+  document.querySelectorAll("#stockCharts details[data-ticker]").forEach(function (card) {
+    card.hidden=Boolean(query)&&!card.dataset.ticker.toLowerCase().includes(query);
+  });
+});
+
