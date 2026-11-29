@@ -17,7 +17,7 @@ No forecast model can ensure profit or prevent losses. Historical volatility and
 
 ## Deploy on Vercel
 
-The dashboard is served from `web/`, and the `api/` directory contains Vercel Node.js Functions for the existing health, markets, screen, metrics, history, and simulation endpoints. The `lib/` modules provide the same Newey-West drift shrinkage, EWMA risk, block-bootstrap ranges, walk-forward validation, and volatility-control simulation used by the C++ service. The C++ application and Docker deployment remain available for platforms that run a persistent native server; Vercel runs the serverless Node.js adapter because it does not run this long-lived C++ HTTP server directly.
+The dashboard is served from `web/`, and the `api/` directory contains Vercel Node.js Functions for the existing health, markets, screen, metrics, history, and simulation endpoints. The `lib/` modules provide the same Newey-West drift shrinkage, EWMA risk, block-bootstrap ranges, walk-forward validation, and volatility-control simulation used by the C++ service. The C++ application and Docker deployment remain available for platforms that run a persistent native server; Vercel runs the serverless Node.js adapter. `vercel.json` explicitly selects the **Other** preset so Vercel does not auto-detect the native Dockerfile as a container deployment.
 
 To deploy:
 
