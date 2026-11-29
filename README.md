@@ -15,6 +15,19 @@ FinPro is a C++20 web application for screening the 50 NIFTY 50 stocks. The C++ 
 
 No forecast model can ensure profit or prevent losses. Historical volatility and backtest accuracy can change across market regimes. Current index membership may cause survivorship bias. This project is for research and education, not personalized investment advice.
 
+## Deploy on Vercel
+
+The dashboard is served from `web/`, and the `api/` directory contains Vercel Node.js Functions for the existing health, markets, screen, metrics, history, and simulation endpoints. The `lib/` modules provide the same Newey-West drift shrinkage, EWMA risk, block-bootstrap ranges, walk-forward validation, and volatility-control simulation used by the C++ service. The C++ application and Docker deployment remain available for platforms that run a persistent native server; Vercel runs the serverless Node.js adapter because it does not run this long-lived C++ HTTP server directly.
+
+To deploy:
+
+1. Import `neevsawant04-cmd/finpro` into Vercel.
+2. Keep the project root as the repository root and the Framework Preset as **Other**.
+3. Leave the Build Command empty. `vercel.json` already sets the output directory to `web` and configures function timeouts.
+4. Deploy. No API key or environment variable is required for the public market-data endpoints.
+
+For a local Vercel preview, install the Vercel CLI and run `vercel dev` from the repository root. The first screen request fetches NIFTY constituents and daily data from the upstream providers; subsequent identical requests are cached by the CDN for 20 minutes. Upstream availability and rate limits can affect which rows have data.
+
 ## Windows build
 
 Install Visual Studio 2022 with the C++ desktop workload, CMake, Git, and vcpkg. Install curl through vcpkg:

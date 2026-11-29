@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "web",
+  "rewrites": [
+    { "source": "/api/metrics/:ticker", "destination": "/api/metrics" },
+    { "source": "/api/history/:ticker", "destination": "/api/history" },
+    { "source": "/api/simulation/:ticker", "destination": "/api/simulation" }
+  ],
+  "functions": {
+    "api/screen.js": { "maxDuration": 60 },
+    "api/metrics.js": { "maxDuration": 60 },
+    "api/history.js": { "maxDuration": 60 },
+    "api/simulation.js": { "maxDuration": 60 }
+  }
+}
+
