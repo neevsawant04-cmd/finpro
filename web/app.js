@@ -2,6 +2,7 @@
 
 var lastPayload = null;
 var riskChart = null;
+var currentPage = 1;
 var byId = function (id) { return document.getElementById(id); };
 
 function escapeHtml(value) {
@@ -44,6 +45,7 @@ function renderScreen(payload) {
     return '<tr data-ticker="' + escapeHtml(s.ticker) + '" data-search="' + escapeHtml(search) + '">' +
       '<td class="ticker">' + escapeHtml(s.ticker) + '</td>' +
       '<td class="' + (ready ? "status-ready" : "status-unavailable") + '">' + (ready ? "Ready" : "Unavailable") + '</td>' +
+      '<td class="quality-label">' + escapeHtml(s.history_quality || "unknown") + '</td>' +
       '<td><span class="pill ' + pill + '">' + escapeHtml(s.prediction || "N/A") + '</span></td>' +
       '<td>' + money(s.current_price) + '</td><td>' + percent(s.forecast_return) + '</td>' +
       '<td>' + money(s.forecast_price) + '</td><td>' + range + '</td><td>' + percent(s.cagr) + '</td>' +
@@ -65,10 +67,11 @@ function renderScreen(payload) {
     .filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; });
   var median = vols.length ? vols[Math.floor(vols.length / 2)] : null;
   var cards = [
-    [available.length + " / " + stocks.length, "stocks with usable adjusted prices"],
+    [available.length + " / " + stocks.length, "stocks with usable adjusted prices on this page"],
+    [payload.universe_count || stocks.length, (payload.universe_label || "NSE") + " constituents"],
+    [(payload.page || 1) + " / " + (payload.total_pages || 1), "current page / pages in universe"],
     [percent(avg), "mean one-month point estimate"],
-    [percent(median), "median EWMA annual volatility"],
-    [payload.period, "historical lookback"]
+    [percent(median), "median EWMA annual volatility"]
   ];
   byId("summary").innerHTML = cards.map(function (item) {
     return '<div class="summary-card"><strong>' + escapeHtml(item[0]) +
@@ -95,14 +98,19 @@ function renderScreen(payload) {
     byId("dataIssues").classList.add("hidden");
     byId("dataIssues").innerHTML = "";
   }
-  renderRiskChart(available);
+  renderRiskChart(available, payload.universe_label);
   renderStockCards(stocks);
+  byId("pageInfo").textContent = (payload.universe_label || "NSE") + " · page " +
+    (payload.page || 1) + " of " + (payload.total_pages || 1) + " · " +
+    (payload.universe_count || stocks.length) + " constituents";
+  byId("previousPageButton").disabled = (payload.page || 1) <= 1;
+  byId("nextPageButton").disabled = (payload.page || 1) >= (payload.total_pages || 1);
   byId("downloadButton").disabled = stocks.length === 0;
   setStatus("Loaded " + available.length + " of " + stocks.length +
-    " NIFTY 50 symbols. Market data is cached for 20 minutes.");
+    " symbols on page " + (payload.page || 1) + ". Forecast settings and per-stock calculation are unchanged.");
 }
 
-function renderRiskChart(stocks) {
+function renderRiskChart(stocks, universeLabel) {
   if (riskChart) riskChart.destroy();
   var points = stocks.filter(function (s) {
     return numberOrNull(s.volatility) !== null && numberOrNull(s.expected_return) !== null;
@@ -112,7 +120,7 @@ function renderRiskChart(stocks) {
   });
   riskChart = new Chart(byId("riskReturnChart"), {
     type:"scatter",
-    data:{datasets:[{label:"NIFTY 50 stocks", data:points, backgroundColor:"#ffcc3e", pointRadius:6}]},
+    data:{datasets:[{label:(universeLabel || "NSE") + " stocks on this page", data:points, backgroundColor:"#ffcc3e", pointRadius:6}]},
     options:{
       responsive:true, maintainAspectRatio:false,
       plugins:{legend:{labels:{color:"#c9cbd0"}}, tooltip:{callbacks:{label:function (ctx) {
@@ -136,7 +144,8 @@ function renderStockCards(stocks) {
       ? '<span><b>Forecast price:</b> '+money(s.forecast_price)+'</span>'+
         '<span><b>90% historical range:</b> '+money(s.forecast_lower_price)+' to '+money(s.forecast_upper_price)+'</span>'+
         '<span><b>Bootstrap positive-return share:</b> '+percent(s.probability_positive)+'</span>'+
-        '<span><b>Validation windows:</b> '+(s.validation_count||0)+'</span>'
+        '<span><b>History quality:</b> '+escapeHtml(s.history_quality||"unknown")+'</span>'+
+        '<span><b>Daily observations:</b> '+(s.observations||0)+' · <b>walk-forward windows:</b> '+(s.validation_count||0)+'</span>'
       : '<span class="status-unavailable">'+escapeHtml(s.error||"Price data unavailable.")+'</span>';
     var note=ready
       ? "Walk-forward points were generated before their target dates. Positive deviation means the actual price finished above the prediction."
@@ -177,6 +186,8 @@ async function runSimulation(button) {
   var cost=inputNumber("costBps",10,0,100);
   try {
     var path="/api/simulation/"+encodeURIComponent(button.dataset.ticker)+"?period="+byId("period").value+
+      "&universe="+encodeURIComponent(byId("universe").value)+
+      "&page="+(lastPayload&&lastPayload.page||1)+"&page_size="+(lastPayload&&lastPayload.page_size||25)+
       "&risk_free_rate="+rate+"&target_volatility="+target+"&cost_bps="+cost;
     var response=await fetch(path,{headers:{Accept:"application/json"}});
     var data=await response.json();
@@ -264,19 +275,23 @@ async function analyze() {
   var button=byId("analyzeButton");
   button.disabled=true;
   byId("downloadButton").disabled=true;
-  setStatus("Loading adjusted prices for the NIFTY 50. The first request can take a minute.");
-  byId("resultsBody").innerHTML='<tr><td colspan="23" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
+  var universe=byId("universe").value;
+  var pageSize=universe==="nifty50"?50:25;
+  setStatus("Loading adjusted prices for " + (universe==="nifty500"?"NIFTY 500":"NIFTY 50") + " page " + currentPage + "…");
+  byId("resultsBody").innerHTML='<tr><td colspan="24" class="empty-state">Downloading and analyzing NSE prices…</td></tr>';
   try {
     var period=byId("period").value;
     var rate=inputNumber("riskFree",7.2,-10,30)/100;
     var response=await fetch("/api/screen?period="+encodeURIComponent(period)+
-      "&risk_free_rate="+encodeURIComponent(rate),{headers:{Accept:"application/json"}});
+      "&risk_free_rate="+encodeURIComponent(rate)+"&universe="+encodeURIComponent(universe)+
+      "&page="+currentPage+"&page_size="+pageSize,{headers:{Accept:"application/json"}});
     var payload=await response.json();
     if (!response.ok) throw new Error(payload.error||("Request failed ("+response.status+")"));
+    currentPage=payload.page||currentPage;
     renderScreen(payload);
   } catch (error) {
     setStatus("Screen failed: "+error.message);
-    byId("resultsBody").innerHTML='<tr><td colspan="23" class="empty-state">'+escapeHtml(error.message)+'</td></tr>';
+    byId("resultsBody").innerHTML='<tr><td colspan="24" class="empty-state">'+escapeHtml(error.message)+'</td></tr>';
   } finally {
     button.disabled=false;
   }
@@ -285,7 +300,8 @@ async function analyze() {
 function downloadCsv() {
   if (!lastPayload || !lastPayload.stocks || !lastPayload.stocks.length) return;
   var columns=[
-    ["ticker","Ticker"],["status","Status"],["prediction","Prediction"],
+    ["ticker","Ticker"],["status","Status"],["history_quality","History quality"],
+    ["observations","Daily observations"],["prediction","Prediction"],
     ["current_price","Current price INR"],["forecast_return","Predicted 1M return"],
     ["forecast_price","Predicted price INR"],["forecast_lower_price","90% lower INR"],
     ["forecast_upper_price","90% upper INR"],["cagr","CAGR"],
@@ -306,13 +322,16 @@ function downloadCsv() {
   var blob=new Blob([lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
   var link=document.createElement("a");
   link.href=URL.createObjectURL(blob);
-  link.download="finpro_nse_"+lastPayload.period+".csv";
+  link.download="finpro_"+(lastPayload.universe||"nse")+"_page_"+(lastPayload.page||1)+"_"+lastPayload.period+".csv";
   link.click();
   URL.revokeObjectURL(link.href);
 }
 
 byId("analyzeButton").addEventListener("click",analyze);
 byId("downloadButton").addEventListener("click",downloadCsv);
+byId("universe").addEventListener("change",function () { currentPage=1; analyze(); });
+byId("previousPageButton").addEventListener("click",function () { currentPage=Math.max(1,currentPage-1); analyze(); });
+byId("nextPageButton").addEventListener("click",function () { currentPage+=1; analyze(); });
 byId("filterInput").addEventListener("input",function (event) {
   var query=event.target.value.trim().toLowerCase();
   document.querySelectorAll("#resultsBody tr[data-search]").forEach(function (row) {
@@ -322,4 +341,3 @@ byId("filterInput").addEventListener("input",function (event) {
     card.hidden=Boolean(query)&&!card.dataset.ticker.toLowerCase().includes(query);
   });
 });
-

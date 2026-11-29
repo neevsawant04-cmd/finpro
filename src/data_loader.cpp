@@ -24,6 +24,8 @@ using json = nlohmann::json;
 
 constexpr const char* kNifty50Csv =
     "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv";
+constexpr const char* kNifty500Csv =
+    "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv";
 constexpr const char* kUserAgent =
     "Mozilla/5.0 (compatible; FinProNSE/1.0; market-data-client)";
 
@@ -121,7 +123,9 @@ std::vector<std::string> csv_fields(const std::string& line) {
   return fields;
 }
 
-std::vector<std::string> parse_constituents(const std::string& csv) {
+std::vector<std::string> parse_constituents(const std::string& csv,
+                                            std::size_t minimum,
+                                            std::size_t maximum) {
   std::istringstream input(csv);
   std::string line;
   if (!std::getline(input, line)) return {};
@@ -147,7 +151,8 @@ std::vector<std::string> parse_constituents(const std::string& csv) {
     if (std::find(result.begin(), result.end(), ticker) == result.end())
       result.push_back(ticker);
   }
-  return result.size() == 50 ? result : std::vector<std::string>{};
+  return result.size() >= minimum && result.size() <= maximum
+      ? result : std::vector<std::string>{};
 }
 
 std::string date_from_timestamp(long long timestamp) {
@@ -228,60 +233,102 @@ StockHistory download_history(const std::string& ticker,
 
 }  // namespace
 
-MarketSnapshot MarketDataService::load(const std::string& period) {
+MarketSnapshot MarketDataService::load(const std::string& period,
+                                       const std::string& universe,
+                                       std::size_t page,
+                                       std::size_t page_size) {
+  page_size = std::clamp<std::size_t>(page_size, 1, 50);
+  page = std::max<std::size_t>(page, 1);
+  const auto key = period + "|" + universe + "|" + std::to_string(page) +
+                   "|" + std::to_string(page_size);
   {
     std::lock_guard lock(cache_mutex_);
-    const auto found = cache_.find(period);
+    const auto found = cache_.find(key);
     if (found != cache_.end() &&
         std::chrono::steady_clock::now() - found->second.created <
             std::chrono::minutes(20)) {
       return *found->second.snapshot;
     }
   }
-  auto snapshot = download_snapshot(period);
+  auto snapshot = download_snapshot(period, universe, page, page_size);
   {
     std::lock_guard lock(cache_mutex_);
-    cache_[period] = {std::chrono::steady_clock::now(), snapshot};
+    cache_[key] = {std::chrono::steady_clock::now(), snapshot};
   }
   return *snapshot;
 }
 
 std::shared_ptr<MarketSnapshot> MarketDataService::download_snapshot(
-    const std::string& period) {
+    const std::string& period, const std::string& universe,
+    std::size_t page, std::size_t page_size) {
   auto snapshot = std::make_shared<MarketSnapshot>();
   snapshot->period = period;
-  auto constituents = parse_constituents(get_url(kNifty50Csv, "https://www.niftyindices.com/"));
-  if (constituents.size() != 50) {
+  const bool is_nifty500 = universe == "nifty500";
+  const auto requested_universe = is_nifty500 ? std::string("nifty500")
+                                               : std::string("nifty50");
+  const auto index_url = is_nifty500 ? kNifty500Csv : kNifty50Csv;
+  const auto minimum = is_nifty500 ? std::size_t{450} : std::size_t{50};
+  const auto maximum = is_nifty500 ? std::size_t{550} : std::size_t{50};
+  auto constituents = parse_constituents(
+      get_url(index_url, "https://www.niftyindices.com/"), minimum, maximum);
+  snapshot->universe = requested_universe;
+  snapshot->universe_label = is_nifty500 ? "NIFTY 500" : "NIFTY 50";
+  if (constituents.empty() && !is_nifty500) {
     constituents = fallback_tickers();
     snapshot->universe_warning =
         "The official NIFTY 50 constituent list could not be retrieved; using the built-in 50-symbol list.";
   }
+  if (constituents.empty()) {
+    snapshot->universe_count = 0;
+    snapshot->total_pages = 1;
+    snapshot->universe_warning =
+        "The official NIFTY 500 constituent list could not be retrieved. Retry or choose NIFTY 50.";
+    return snapshot;
+  }
 
-  auto benchmark_future = std::async(std::launch::async, [&period] {
-    return download_history("^NSEI", period);
+  snapshot->universe_count = constituents.size();
+  snapshot->page_size = page_size;
+  snapshot->total_pages = std::max<std::size_t>(
+      1, (constituents.size() + page_size - 1) / page_size);
+  if (page > snapshot->total_pages) {
+    snapshot->universe_warning = "Requested page is outside the selected stock universe.";
+    return snapshot;
+  }
+  snapshot->page = page;
+  const auto begin = std::min<std::size_t>((page - 1) * page_size, constituents.size());
+  const auto end = std::min<std::size_t>(begin + page_size, constituents.size());
+  std::vector<std::string> page_tickers(
+      constituents.begin() + static_cast<std::ptrdiff_t>(begin),
+      constituents.begin() + static_cast<std::ptrdiff_t>(end));
+  snapshot->benchmark = is_nifty500 ? "^CRSLDX" : "^NSEI";
+
+  const auto benchmark_ticker = snapshot->benchmark;
+  auto benchmark_future = std::async(std::launch::async, [&period, &benchmark_ticker] {
+    return download_history(benchmark_ticker, period);
   });
-  snapshot->stocks.resize(constituents.size());
+  snapshot->stocks.resize(page_tickers.size());
   std::atomic_size_t next{0};
-  const auto worker_count = std::min<std::size_t>(8, constituents.size());
+  const auto worker_count = std::min<std::size_t>(8, page_tickers.size());
   std::vector<std::thread> workers;
   workers.reserve(worker_count);
   for (std::size_t worker = 0; worker < worker_count; ++worker) {
     workers.emplace_back([&] {
       for (;;) {
         const auto index = next.fetch_add(1);
-        if (index >= constituents.size()) break;
-        snapshot->stocks[index] = download_history(constituents[index], period);
+        if (index >= page_tickers.size()) break;
+        snapshot->stocks[index] = download_history(page_tickers[index], period);
       }
     });
   }
   for (auto& worker : workers) worker.join();
   auto benchmark_history = benchmark_future.get();
   snapshot->benchmark_prices = std::move(benchmark_history.prices);
-  if (snapshot->benchmark_prices.empty())
-    snapshot->universe_warning =
-        "NIFTY benchmark data could not be loaded. Forecasts may be available, but beta and market-relative metrics will be blank.";
+  if (snapshot->benchmark_prices.empty()) {
+    if (!snapshot->universe_warning.empty()) snapshot->universe_warning += " ";
+    snapshot->universe_warning +=
+        "The selected NIFTY benchmark data could not be loaded. Forecasts may be available, but beta and market-relative metrics will be blank.";
+  }
   return snapshot;
 }
 
 }  // namespace finpro
-

@@ -35,7 +35,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .notice { margin-top: 14px; padding: 13px 16px; color: #e9d995; border: 1px solid #51472a; border-radius: 8px; background: #282417; }
 .notice.error { color: #ffaaaa; border-color: #713d42; background: #321f22; }
 .hidden { display: none !important; }
-.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin: 18px 0 32px; }
+.summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 11px; margin: 18px 0 32px; }
 .summary-card { padding: 15px 17px; border: 1px solid var(--border); border-radius: 10px; background: #191b1e; }
 .summary-card strong { display: block; color: var(--gold); font-size: 22px; }
 .summary-card span { color: var(--muted); font-size: 12px; }
@@ -44,6 +44,8 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 h2 { margin: 6px 0 0; font-size: clamp(23px, 3vw, 30px); }
 .filter { width: min(280px, 100%); }
 .table-wrap { overflow: auto; max-height: 70vh; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.quality-label { color: #e8d995; text-align: left; }
 table { width: 100%; min-width: 1240px; border-collapse: collapse; font-size: 12px; }
 thead { position: sticky; top: 0; z-index: 1; background: #25272b; }
 th, td { padding: 10px 11px; border-bottom: 1px solid #323439; text-align: right; white-space: nowrap; }
@@ -78,6 +80,6 @@ td.ticker { font-weight: 800; color: #f2f2f2; }
 .method-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; margin-top: 12px; line-height: 1.55; font-size: 13px; }
 .method-grid p { margin: 5px 0; }
 footer { padding: 22px; border-top: 1px solid var(--border); color: #858990; text-align: center; font-size: 12px; }
+@media (max-width: 1050px) { .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 850px) { .summary-grid { grid-template-columns: repeat(2, 1fr); } .graph-grid, .method-grid { grid-template-columns: 1fr; } .run-status { flex-basis: 100%; } }
 @media (max-width: 560px) { .toolbar { align-items: stretch; flex-direction: column; } #period, #riskFree { width: 100%; } .section-heading { align-items: start; flex-direction: column; } .summary-grid { grid-template-columns: 1fr 1fr; } .hero { padding-top: 28px; } }
-

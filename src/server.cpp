@@ -32,6 +32,10 @@ bool valid_period(const std::string& value) {
   return value == "1y" || value == "3y" || value == "5y";
 }
 
+bool valid_universe(const std::string& value) {
+  return value == "nifty50" || value == "nifty500";
+}
+
 std::string query_value(const httplib::Request& request, const std::string& key,
                         const std::string& fallback) {
   return request.has_param(key) ? request.get_param_value(key) : fallback;
@@ -45,6 +49,32 @@ double query_number(const httplib::Request& request, const std::string& key,
   const auto value = std::strtod(raw.c_str(), &end);
   if (end == raw.c_str() || *end != '\0' || !std::isfinite(value)) return fallback;
   return std::clamp(value, lower, upper);
+}
+
+std::size_t query_integer(const httplib::Request& request, const std::string& key,
+                          std::size_t fallback, std::size_t lower,
+                          std::size_t upper) {
+  if (!request.has_param(key)) return fallback;
+  const auto raw = request.get_param_value(key);
+  char* end = nullptr;
+  const auto value = std::strtoull(raw.c_str(), &end, 10);
+  if (end == raw.c_str() || *end != '\0') return fallback;
+  return std::clamp<std::size_t>(static_cast<std::size_t>(value), lower, upper);
+}
+
+bool read_universe_page(const httplib::Request& request, std::string& universe,
+                        std::size_t& page, std::size_t& page_size,
+                        httplib::Response& response) {
+  universe = query_value(request, "universe", "nifty500");
+  if (!valid_universe(universe)) {
+    send_json(response, {{"error", "universe must be nifty50 or nifty500"}}, 400);
+    return false;
+  }
+  const auto default_page_size = universe == "nifty50" ? std::size_t{50}
+                                                        : std::size_t{25};
+  page = query_integer(request, "page", 1, 1, 1000);
+  page_size = query_integer(request, "page_size", default_page_size, 1, 50);
+  return true;
 }
 
 const StockHistory* find_history(const MarketSnapshot& snapshot,
@@ -153,8 +183,12 @@ void run_server(MarketDataService& market_data, const std::string& host,
   });
 
   server.Get("/api/markets", [](const httplib::Request&, httplib::Response& response) {
-    send_json(response, json::array({{{"market", "Indian Market (NSE)"},
-        {"benchmark", "^NSEI"}, {"currency", "INR"}, {"built_in_ticker_count", 50}}}));
+    send_json(response, json::array({
+        {{"market", "Indian Market (NSE)"}, {"universe", "nifty50"},
+         {"benchmark", "^NSEI"}, {"currency", "INR"}, {"constituent_count", 50}},
+        {{"market", "Indian Market (NSE)"}, {"universe", "nifty500"},
+         {"benchmark", "^CRSLDX"}, {"currency", "INR"}, {"constituent_count", 500}}
+    }));
   });
 
   server.Get("/api/screen", [&market_data](const httplib::Request& request,
@@ -164,8 +198,12 @@ void run_server(MarketDataService& market_data, const std::string& host,
       send_json(response, {{"error", "period must be 1y, 3y, or 5y"}}, 400);
       return;
     }
+    std::string universe;
+    std::size_t page = 1, page_size = 25;
+    if (!read_universe_page(request, universe, page, page_size, response)) return;
     const double rf = query_number(request, "risk_free_rate", 0.072, -0.10, 0.30);
-    send_json(response, screen_to_json(analyze_market(market_data.load(period), rf)));
+    send_json(response, screen_to_json(
+        analyze_market(market_data.load(period, universe, page, page_size), rf)));
   });
 
   server.Get(R"(/api/metrics/(.+))", [&market_data](const httplib::Request& request,
@@ -176,9 +214,12 @@ void run_server(MarketDataService& market_data, const std::string& host,
       send_json(response, {{"error", "period must be 1y, 3y, or 5y"}}, 400);
       return;
     }
-    const auto snapshot = market_data.load(period);
+    std::string universe;
+    std::size_t page = 1, page_size = 25;
+    if (!read_universe_page(request, universe, page, page_size, response)) return;
+    const auto snapshot = market_data.load(period, universe, page, page_size);
     const auto* stock = find_history(snapshot, ticker);
-    if (!stock) { send_json(response, {{"error", "Ticker is not in the NSE-50 universe."}}, 404); return; }
+    if (!stock) { send_json(response, {{"error", "Ticker is not in the selected universe page."}}, 404); return; }
     const double rf = query_number(request, "risk_free_rate", 0.072, -0.10, 0.30);
     send_json(response, stock_to_json(calculate_stock_metrics(*stock, snapshot.benchmark_prices, rf)));
   });
@@ -191,9 +232,12 @@ void run_server(MarketDataService& market_data, const std::string& host,
       send_json(response, {{"error", "period must be 1y, 3y, or 5y"}}, 400);
       return;
     }
-    const auto snapshot = market_data.load(period);
+    std::string universe;
+    std::size_t page = 1, page_size = 25;
+    if (!read_universe_page(request, universe, page, page_size, response)) return;
+    const auto snapshot = market_data.load(period, universe, page, page_size);
     const auto* stock = find_history(snapshot, ticker);
-    if (!stock) { send_json(response, {{"error", "Ticker is not in the NSE-50 universe."}}, 404); return; }
+    if (!stock) { send_json(response, {{"error", "Ticker is not in the selected universe page."}}, 404); return; }
     send_json(response, history_to_json(*stock, snapshot));
   });
 
@@ -205,9 +249,12 @@ void run_server(MarketDataService& market_data, const std::string& host,
       send_json(response, {{"error", "period must be 1y, 3y, or 5y"}}, 400);
       return;
     }
-    const auto snapshot = market_data.load(period);
+    std::string universe;
+    std::size_t page = 1, page_size = 25;
+    if (!read_universe_page(request, universe, page, page_size, response)) return;
+    const auto snapshot = market_data.load(period, universe, page, page_size);
     const auto* stock = find_history(snapshot, ticker);
-    if (!stock) { send_json(response, {{"error", "Ticker is not in the NSE-50 universe."}}, 404); return; }
+    if (!stock) { send_json(response, {{"error", "Ticker is not in the selected universe page."}}, 404); return; }
     const double rf = query_number(request, "risk_free_rate", 0.072, -0.10, 0.30);
     const double target = query_number(request, "target_volatility", 0.15, 0.05, 0.40);
     const double costs = query_number(request, "cost_bps", 10.0, 0.0, 1000.0);
@@ -223,4 +270,3 @@ void run_server(MarketDataService& market_data, const std::string& host,
 }
 
 }  // namespace finpro
-

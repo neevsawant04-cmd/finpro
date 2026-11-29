@@ -326,6 +326,14 @@ StockMetrics calculate_stock_metrics(const StockHistory& stock,
   const auto recent_start = prices.size() > 126 ? prices.size() - 126 : 0;
   result.recent_prices.assign(prices.begin() + static_cast<std::ptrdiff_t>(recent_start),
                               prices.end());
+  if (prices.size() < kMinimumTrainingPrices)
+    result.history_quality = "short history";
+  else if (result.validation_count == 0)
+    result.history_quality = "not validated";
+  else if (result.validation_count < 12)
+    result.history_quality = "limited validation";
+  else
+    result.history_quality = "walk-forward validated";
   return result;
 }
 
@@ -334,6 +342,12 @@ ScreenResult analyze_market(const MarketSnapshot& snapshot,
   ScreenResult result;
   result.benchmark = snapshot.benchmark;
   result.period = snapshot.period;
+  result.universe = snapshot.universe;
+  result.universe_label = snapshot.universe_label;
+  result.universe_count = snapshot.universe_count;
+  result.page = snapshot.page;
+  result.page_size = snapshot.page_size;
+  result.total_pages = snapshot.total_pages;
   result.annual_risk_free_rate = annual_risk_free_rate;
   result.universe_warning = snapshot.universe_warning;
   result.stocks.reserve(snapshot.stocks.size());
@@ -355,7 +369,8 @@ json stock_to_json(const StockMetrics& stock) {
   }
   return {
       {"ticker", stock.ticker}, {"status", stock.status}, {"error", stock.error},
-      {"observations", stock.observations}, {"current_price", finite_json(stock.current_price)},
+      {"observations", stock.observations}, {"history_quality", stock.history_quality},
+      {"current_price", finite_json(stock.current_price)},
       {"cagr", finite_json(stock.cagr)},
       {"prediction", stock.prediction}, {"forecast_price", finite_json(stock.forecast_price)},
       {"forecast_return", finite_json(stock.forecast_return)},
@@ -390,7 +405,10 @@ json screen_to_json(const ScreenResult& result) {
   return {
       {"market", result.market}, {"benchmark", result.benchmark},
       {"period", result.period}, {"annual_risk_free_rate", result.annual_risk_free_rate},
-      {"count", result.stocks.size()}, {"stocks", stocks},
+      {"universe", result.universe}, {"universe_label", result.universe_label},
+      {"universe_count", result.universe_count}, {"page", result.page},
+      {"page_size", result.page_size}, {"total_pages", result.total_pages},
+      {"count", result.universe_count}, {"stocks", stocks},
       {"universe_warning", result.universe_warning},
   };
 }
@@ -404,4 +422,3 @@ json history_to_json(const StockHistory& stock,
 }
 
 }  // namespace finpro
-

@@ -12,7 +12,10 @@ namespace finpro {
 
 class MarketDataService {
  public:
-  MarketSnapshot load(const std::string& period);
+  MarketSnapshot load(const std::string& period,
+                      const std::string& universe = "nifty50",
+                      std::size_t page = 1,
+                      std::size_t page_size = 50);
 
  private:
   struct CacheEntry {
@@ -20,10 +23,12 @@ class MarketDataService {
     std::shared_ptr<MarketSnapshot> snapshot;
   };
 
-  std::shared_ptr<MarketSnapshot> download_snapshot(const std::string& period);
+  std::shared_ptr<MarketSnapshot> download_snapshot(const std::string& period,
+                                                    const std::string& universe,
+                                                    std::size_t page,
+                                                    std::size_t page_size);
   std::mutex cache_mutex_;
   std::unordered_map<std::string, CacheEntry> cache_;
 };
 
 }  // namespace finpro
-

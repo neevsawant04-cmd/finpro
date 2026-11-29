@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,12 @@ struct StockHistory {
 struct MarketSnapshot {
   std::string period;
   std::string benchmark{"^NSEI"};
+  std::string universe{"nifty50"};
+  std::string universe_label{"NIFTY 50"};
+  std::size_t universe_count{50};
+  std::size_t page{1};
+  std::size_t page_size{50};
+  std::size_t total_pages{1};
   std::vector<PriceBar> benchmark_prices;
   std::vector<StockHistory> stocks;
   std::string universe_warning;
@@ -45,6 +52,7 @@ struct StockMetrics {
   std::string status{"unavailable"};
   std::string error;
   int observations{};
+  std::string history_quality{"unavailable"};
   double current_price{std::numeric_limits<double>::quiet_NaN()};
   double cagr{std::numeric_limits<double>::quiet_NaN()};
   double expected_return{std::numeric_limits<double>::quiet_NaN()};
@@ -80,10 +88,15 @@ struct ScreenResult {
   std::string market{"Indian Market (NSE)"};
   std::string benchmark{"^NSEI"};
   std::string period{"5y"};
+  std::string universe{"nifty50"};
+  std::string universe_label{"NIFTY 50"};
+  std::size_t universe_count{50};
+  std::size_t page{1};
+  std::size_t page_size{50};
+  std::size_t total_pages{1};
   double annual_risk_free_rate{0.072};
   std::vector<StockMetrics> stocks;
   std::string universe_warning;
 };
 
 }  // namespace finpro
-

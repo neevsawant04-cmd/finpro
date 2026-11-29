@@ -1,17 +1,17 @@
 # FinPro - NSE Stock Risk & Return
 
-FinPro is a C++20 web application for screening the 50 NIFTY 50 stocks. The C++ service downloads adjusted prices, estimates risk and return, serves a REST API, and hosts a browser dashboard. The browser dashboard is HTML/CSS/JavaScript and draws lazy-loaded per-stock charts with Chart.js; the data, API, market calculations, bootstrap and backtest are implemented in C++.
+FinPro screens NSE stocks with either the NIFTY 50 or the broad NIFTY 500 universe. The C++ service downloads adjusted prices, estimates risk and return, serves a REST API, and hosts a browser dashboard. The browser dashboard is HTML/CSS/JavaScript and draws lazy-loaded per-stock charts with Chart.js; the data, API, market calculations, bootstrap and backtest are implemented in C++.
 
 ## Features
 
-- Current NIFTY 50 constituents are loaded from NSE Indices with a built-in 50-symbol fallback.
-- Yahoo Finance chart data is requested in parallel with a cap of eight concurrent stock downloads and cached for 20 minutes.
+- Current NIFTY 50 or NIFTY 500 constituents are loaded from NSE Indices. If its live list is unavailable, NIFTY 50 has a built-in fallback; NIFTY 500 reports the provider issue rather than silently showing a smaller universe.
+- NIFTY 500 is split into pages of 25 stocks (NIFTY 50 is one page), keeping each request within serverless runtime and provider limits. Yahoo Finance chart data is requested in parallel with a cap of eight concurrent stock downloads and cached for 20 minutes.
 - Each stock displays a one-month direction, point return, predicted price, 90% historical range, adjusted-price chart and a walk-forward predicted-versus-actual price/deviation chart.
-- Monthly walk-forward forecasts start with at least 252 earlier daily closes and predict the next 21 sessions. MAE and bias are calculated from those held-out targets.
+- Monthly walk-forward forecasts start with at least 252 earlier daily closes and predict the next 21 sessions. MAE and bias are calculated from those held-out targets. The dashboard labels short histories, missing validation and limited validation so a larger universe does not make weak data look more certain.
 - Return drift is shrunk toward the risk-free rate using Newey-West HAC uncertainty. Forecast ranges use 12,000 five-day block-bootstrap paths to preserve short return clusters and non-normal tails.
 - Historical risk metrics include EWMA and historical volatility, 1M historical VaR/CVaR, worst 1M loss, downside deviation, drawdown, beta, CAPM alpha, R-squared, Sharpe, Sortino and Treynor.
-- REST API includes health, market metadata, 50-stock screen, single-stock metrics and history, plus a lagged volatility-control simulation.
-- CSV export, filterable 50-row table, risk-versus-return plot and Docker deployment are included.
+- REST API includes health, market metadata, paged universe screen, single-stock metrics and history, plus a lagged volatility-control simulation.
+- CSV export, filterable stock table, risk-versus-return plot, per-stock charts and Docker deployment are included.
 
 No forecast model can ensure profit or prevent losses. Historical volatility and backtest accuracy can change across market regimes. Current index membership may cause survivorship bias. This project is for research and education, not personalized investment advice.
 
@@ -26,7 +26,7 @@ To deploy:
 3. Leave the Build Command empty. `vercel.json` already sets the output directory to `web` and configures function timeouts.
 4. Deploy. No API key or environment variable is required for the public market-data endpoints.
 
-For a local Vercel preview, install the Vercel CLI and run `vercel dev` from the repository root. The first screen request fetches NIFTY constituents and daily data from the upstream providers; subsequent identical requests are cached by the CDN for 20 minutes. Upstream availability and rate limits can affect which rows have data.
+For a local Vercel preview, install the Vercel CLI and run `vercel dev` from the repository root. The first screen request fetches the selected NIFTY constituent list and that page's daily data from upstream providers; subsequent identical requests are cached. Upstream availability and rate limits can affect which rows have data.
 
 ## Windows build
 
@@ -72,10 +72,9 @@ The container listens on 0.0.0.0 and honors the host-provided PORT. Connect the 
 
 - GET /api/health
 - GET /api/markets
-- GET /api/screen?period=5y&risk_free_rate=0.072
-- GET /api/metrics/RELIANCE.NS?period=5y
-- GET /api/history/RELIANCE.NS?period=5y
-- GET /api/simulation/RELIANCE.NS?period=5y&target_volatility=0.15&cost_bps=10
+- GET /api/screen?period=5y&universe=nifty500&page=1&page_size=25&risk_free_rate=0.072
+- GET /api/metrics/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25
+- GET /api/history/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25
+- GET /api/simulation/RELIANCE.NS?period=5y&universe=nifty500&page=1&page_size=25&target_volatility=0.15&cost_bps=10
 
-The screen accepts 1y, 3y or 5y. A symbol without historical prices remains in the response with status unavailable; successful stocks continue to be analyzed. Market-data availability and request limits are controlled by the upstream provider.
-
+The screen accepts 1y, 3y or 5y. NIFTY 500 is based on the official index universe, which represents the top 500 NSE companies by market capitalization and turnover and spans most of the Indian equity market's free-float capitalization ([NSE Indices](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-500)). Adding more symbols broadens coverage; it does not improve any individual forecast. The per-stock method stays fixed, and history and walk-forward validation labels expose when the available evidence is thin. A symbol without historical prices remains in the response with status unavailable; successful stocks continue to be analyzed. Market-data availability and request limits are controlled by the upstream provider.
