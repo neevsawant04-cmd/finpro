@@ -60,6 +60,41 @@
         <div><div class="eyebrow">UNIVERSE VIEW</div><h2>Stock screen</h2></div>
         <input id="filterInput" class="filter" type="search" placeholder="Filter ticker or prediction" aria-label="Filter stock table">
       </div>
+      <div class="stock-filters panel" aria-label="Filter stocks on this page">
+        <label>Minimum price (₹)
+          <input id="minPriceFilter" type="number" min="0" step="0.01" placeholder="Any">
+        </label>
+        <label>Maximum price (₹)
+          <input id="maxPriceFilter" type="number" min="0" step="0.01" placeholder="Any">
+        </label>
+        <label>Minimum predicted 1M return (%)
+          <input id="minReturnFilter" type="number" step="0.1" placeholder="Any">
+        </label>
+        <label>Maximum predicted 1M return (%)
+          <input id="maxReturnFilter" type="number" step="0.1" placeholder="Any">
+        </label>
+        <label>Prediction direction
+          <select id="directionFilter">
+            <option value="">Any</option><option value="UP">UP</option>
+            <option value="FLAT">FLAT</option><option value="DOWN">DOWN</option>
+          </select>
+        </label>
+        <label>History quality
+          <select id="qualityFilter">
+            <option value="">Any</option>
+            <option value="walk-forward validated">Walk-forward validated</option>
+            <option value="limited validation">Limited validation</option>
+            <option value="not validated">Not validated</option>
+            <option value="short history">Short history</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
+        </label>
+        <label>Maximum EWMA risk (%)
+          <input id="maxVolFilter" type="number" min="0" step="0.1" placeholder="Any">
+        </label>
+        <button id="clearFiltersButton" class="secondary" type="button">Clear filters</button>
+        <span id="filterSummary" class="filter-summary" aria-live="polite">Filters apply to the current page.</span>
+      </div>
       <div class="table-wrap panel">
         <table id="resultsTable">
           <thead><tr>

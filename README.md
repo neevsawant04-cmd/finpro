@@ -12,7 +12,7 @@ FinPro screens NSE symbols using NIFTY 50, NIFTY 500, or the widest available NS
 - Return drift is shrunk toward the risk-free rate using Newey-West HAC uncertainty. Forecast ranges use 12,000 five-day block-bootstrap paths to preserve short return clusters and non-normal tails.
 - Historical risk metrics include EWMA and historical volatility, 1M historical VaR/CVaR, worst 1M loss, downside deviation, drawdown, beta, CAPM alpha, R-squared, Sharpe, Sortino and Treynor.
 - REST API includes health, market metadata, paged universe screen, single-stock metrics and history, plus a lagged volatility-control simulation.
-- CSV export, filterable stock table, risk-versus-return plot, per-stock charts and Docker deployment are included.
+- CSV export, filters for price, forecast return, direction, volatility and history quality, risk-versus-return plot, per-stock charts and Docker deployment are included. CSV export follows the active filters on the current page.
 
 No forecast model can ensure profit or prevent losses. Historical volatility and backtest accuracy can change across market regimes. Current index membership may cause survivorship bias. This project is for research and education, not personalized investment advice.
 

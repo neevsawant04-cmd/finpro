@@ -12,6 +12,7 @@ function escapeHtml(value) {
     });
 }
 function numberOrNull(value) {
+  if (value === null || value === undefined || value === "") return null;
   var n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -41,7 +42,7 @@ function renderScreen(payload) {
     var ready = s.status === "ready";
     var pill = s.prediction === "UP" ? "up" : s.prediction === "DOWN" ? "down" : "flat";
     var range = ready ? money(s.forecast_lower_price) + " – " + money(s.forecast_upper_price) : "—";
-    var search = (s.ticker + " " + s.prediction + " " + s.status).toLowerCase();
+    var search = (s.ticker + " " + s.prediction + " " + s.status + " " + (s.history_quality || "")).toLowerCase();
     return '<tr data-ticker="' + escapeHtml(s.ticker) + '" data-search="' + escapeHtml(search) + '">' +
       '<td class="ticker">' + escapeHtml(s.ticker) + '</td>' +
       '<td class="' + (ready ? "status-ready" : "status-unavailable") + '">' + (ready ? "Ready" : "Unavailable") + '</td>' +
@@ -98,7 +99,6 @@ function renderScreen(payload) {
     byId("dataIssues").classList.add("hidden");
     byId("dataIssues").innerHTML = "";
   }
-  renderRiskChart(available, payload.universe_label);
   renderStockCards(stocks);
   byId("pageInfo").textContent = (payload.universe_label || "NSE") + " · page " +
     (payload.page || 1) + " of " + (payload.total_pages || 1) + " · " +
@@ -108,6 +108,7 @@ function renderScreen(payload) {
   byId("downloadButton").disabled = stocks.length === 0;
   setStatus("Loaded " + available.length + " of " + stocks.length +
     " symbols on page " + (payload.page || 1) + ". Forecast settings and per-stock calculation are unchanged.");
+  applyFilters();
 }
 
 function renderRiskChart(stocks, universeLabel) {
@@ -134,6 +135,66 @@ function renderRiskChart(stocks, universeLabel) {
       }
     }
   });
+}
+
+function filterBound(id) {
+  var raw=byId(id).value.trim();
+  if (!raw) return null;
+  var value=Number(raw);
+  return Number.isFinite(value)?value:null;
+}
+
+function getFilteredStocks() {
+  if (!lastPayload) return [];
+  var query=byId("filterInput").value.trim().toLowerCase();
+  var minPrice=filterBound("minPriceFilter"), maxPrice=filterBound("maxPriceFilter");
+  var minReturn=filterBound("minReturnFilter"), maxReturn=filterBound("maxReturnFilter");
+  var maxVol=filterBound("maxVolFilter");
+  var direction=byId("directionFilter").value;
+  var quality=byId("qualityFilter").value;
+  return (lastPayload.stocks||[]).filter(function (stock) {
+    var search=(stock.ticker+" "+stock.prediction+" "+stock.status+" "+(stock.history_quality||"")).toLowerCase();
+    var price=numberOrNull(stock.current_price);
+    var predictedReturn=numberOrNull(stock.forecast_return);
+    var volatility=numberOrNull(stock.volatility);
+    var returnPercent=predictedReturn===null?null:predictedReturn*100;
+    var volatilityPercent=volatility===null?null:volatility*100;
+    if (query && !search.includes(query)) return false;
+    if (minPrice!==null && (price===null || price<minPrice)) return false;
+    if (maxPrice!==null && (price===null || price>maxPrice)) return false;
+    if (minReturn!==null && (returnPercent===null || returnPercent<minReturn)) return false;
+    if (maxReturn!==null && (returnPercent===null || returnPercent>maxReturn)) return false;
+    if (maxVol!==null && (volatilityPercent===null || volatilityPercent>maxVol)) return false;
+    if (direction && stock.prediction!==direction) return false;
+    if (quality && stock.history_quality!==quality) return false;
+    return true;
+  });
+}
+
+function applyFilters() {
+  if (!lastPayload) return;
+  var matching=getFilteredStocks();
+  var tickers=new Set(matching.map(function (stock) { return stock.ticker; }));
+  document.querySelectorAll("#resultsBody tr[data-ticker]").forEach(function (row) {
+    row.hidden=!tickers.has(row.dataset.ticker);
+  });
+  document.querySelectorAll("#stockCharts details[data-ticker]").forEach(function (card) {
+    card.hidden=!tickers.has(card.dataset.ticker);
+  });
+  var emptyRow=byId("filterEmptyRow");
+  if (!matching.length && !emptyRow) {
+    emptyRow=document.createElement("tr");
+    emptyRow.id="filterEmptyRow";
+    emptyRow.innerHTML='<td colspan="24" class="empty-state">No stocks on this page match these filters.</td>';
+    byId("resultsBody").appendChild(emptyRow);
+  } else if (matching.length && emptyRow) {
+    emptyRow.remove();
+  }
+  var pageStocks=lastPayload.stocks||[];
+  byId("filterSummary").textContent="Showing "+matching.length+" of "+pageStocks.length+
+    " stocks on this page. Filters do not change the underlying forecast.";
+  byId("downloadButton").disabled=matching.length===0;
+  renderRiskChart(matching.filter(function (stock) { return stock.status==="ready"; }),lastPayload.universe_label);
 }
 
 function renderStockCards(stocks) {
@@ -299,7 +360,8 @@ async function analyze() {
 }
 
 function downloadCsv() {
-  if (!lastPayload || !lastPayload.stocks || !lastPayload.stocks.length) return;
+  var stocks=getFilteredStocks();
+  if (!stocks.length) return;
   var columns=[
     ["ticker","Ticker"],["status","Status"],["history_quality","History quality"],
     ["observations","Daily observations"],["prediction","Prediction"],
@@ -317,13 +379,13 @@ function downloadCsv() {
   ];
   var quote=function (v) { return '"'+String(v===null||v===undefined?"":v).replace(/"/g,'""')+'"'; };
   var lines=[columns.map(function (c) { return quote(c[1]); }).join(",")];
-  lastPayload.stocks.forEach(function (stock) {
+  stocks.forEach(function (stock) {
     lines.push(columns.map(function (c) { return quote(stock[c[0]]); }).join(","));
   });
   var blob=new Blob([lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
   var link=document.createElement("a");
   link.href=URL.createObjectURL(blob);
-  link.download="finpro_"+(lastPayload.universe||"nse")+"_page_"+(lastPayload.page||1)+"_"+lastPayload.period+".csv";
+  link.download="finpro_"+(lastPayload.universe||"nse")+"_page_"+(lastPayload.page||1)+"_filtered_"+lastPayload.period+".csv";
   link.click();
   URL.revokeObjectURL(link.href);
 }
@@ -333,12 +395,17 @@ byId("downloadButton").addEventListener("click",downloadCsv);
 byId("universe").addEventListener("change",function () { currentPage=1; analyze(); });
 byId("previousPageButton").addEventListener("click",function () { currentPage=Math.max(1,currentPage-1); analyze(); });
 byId("nextPageButton").addEventListener("click",function () { currentPage+=1; analyze(); });
-byId("filterInput").addEventListener("input",function (event) {
-  var query=event.target.value.trim().toLowerCase();
-  document.querySelectorAll("#resultsBody tr[data-search]").forEach(function (row) {
-    row.hidden=!row.dataset.search.includes(query);
-  });
-  document.querySelectorAll("#stockCharts details[data-ticker]").forEach(function (card) {
-    card.hidden=Boolean(query)&&!card.dataset.ticker.toLowerCase().includes(query);
-  });
+[
+  "filterInput","minPriceFilter","maxPriceFilter","minReturnFilter","maxReturnFilter",
+  "directionFilter","qualityFilter","maxVolFilter"
+].forEach(function (id) {
+  byId(id).addEventListener("input",applyFilters);
+  byId(id).addEventListener("change",applyFilters);
+});
+byId("clearFiltersButton").addEventListener("click",function () {
+  ["filterInput","minPriceFilter","maxPriceFilter","minReturnFilter","maxReturnFilter","maxVolFilter"]
+    .forEach(function (id) { byId(id).value=""; });
+  byId("directionFilter").value="";
+  byId("qualityFilter").value="";
+  applyFilters();
 });
